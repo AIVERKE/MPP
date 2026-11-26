@@ -295,3 +295,20 @@
   background: #475569 !important;
 }
 
+/* Dashboard cards */
+.dash-card {
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 16px;
+  box-shadow: 0 4px 20px -2px rgba(16, 24, 40, 0.04);
+}
+.v-theme--dark .dash-card {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.dash-card__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+

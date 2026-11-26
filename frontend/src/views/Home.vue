@@ -2,13 +2,17 @@
 import { ref, onMounted, computed, watch } from "vue";
 import { useRouter } from "vue-router";
 import axios from "axios";
-import { useAllUnidadesMofStore } from "@/stores/unidades_mof";
 import { useAuthStore } from "@/stores/auth";
 import { useMppCoreStore } from "@/stores/mpp_core";
 import { API_URL } from "@/config/env";
+import { ESTADOS_MPP } from "@/components/dashboard/estados";
+import DashboardHeader from "@/components/dashboard/DashboardHeader.vue";
+import KpiCard from "@/components/dashboard/KpiCard.vue";
+import RecentProceduresCard from "@/components/dashboard/RecentProceduresCard.vue";
+import StatusBreakdownCard from "@/components/dashboard/StatusBreakdownCard.vue";
+import QuickAccessCard from "@/components/dashboard/QuickAccessCard.vue";
 
 const router = useRouter();
-const unidadesStore = useAllUnidadesMofStore();
 const authStore = useAuthStore();
 const mppStore = useMppCoreStore();
 
@@ -276,55 +280,78 @@ onMounted(async () => {
     return;
   }
 
-  await fetchStats();
-  if (unidadesStore.unidades.length === 0) {
-    await unidadesStore.getFetchUnidades();
+  loadingMpp.value = true;
+  try {
+    await Promise.all([fetchStats(), mppStore.fetchProcedimientos()]);
+  } finally {
+    loadingMpp.value = false;
   }
 });
 
-const actividadesRecientes = computed(() => {
-  return [...unidadesStore.unidades]
-    .sort((a, b) => b.id - a.id)
-    .slice(0, 6)
-    .map((u) => ({
-      id: u.id,
-      nombre: u.nombre || u.denominacion,
-      codigo: u.codigo,
-      color: u.color || "#1976D2",
-      clase: u.clase,
-      fecha: "Reciente",
-    }));
+const canEditMpp = computed(() => authStore.canEditMpp);
+const loadingMpp = ref(false);
+
+const totalProcedimientosMpp = computed(() => mppStore.procedimientos.length);
+
+const estadoResumen = computed(() => {
+  const total = totalProcedimientosMpp.value;
+  return ESTADOS_MPP.map((e) => {
+    const count = mppStore.procedimientos.filter(
+      (p) => p.estado_version === e.estado,
+    ).length;
+    return { ...e, count, percent: total ? Math.round((count * 100) / total) : 0 };
+  });
 });
+
+const totalPublicadosMpp = computed(() =>
+  mppStore.procedimientos.filter((p) => PUBLICADOS.includes(p.estado_version)).length,
+);
+
+const ultimosModificados = computed(() =>
+  [...mppStore.procedimientos]
+    .sort(
+      (a, b) =>
+        (fechaPublicacion(b)?.getTime() || 0) - (fechaPublicacion(a)?.getTime() || 0),
+    )
+    .slice(0, 6),
+);
 
 const stats = computed(() => [
   {
     title: "Procesos",
     value: statsData.value.totalProcesos,
-    icon: "mdi-file-tree",
-    gradient: "linear-gradient(135deg, #FF0844 0%, #FFB199 100%)",
-    suffix: "Registrados",
+    icon: "mdi-format-list-text",
+    color: "#F43F5E",
+    badge: "Registrados",
   },
   {
     title: "Procedimientos",
     value: statsData.value.totalProcedimientos,
     icon: "mdi-file-document-outline",
-    gradient: "linear-gradient(135deg, #11998E 0%, #38EF7D 100%)",
-    suffix: "Registrados",
+    color: "#10B981",
+    badge: "Registrados",
   },
   {
     title: "Usuarios del Sistema",
     value: statsData.value.totalUsuarios,
-    icon: "mdi-account-multiple",
-    gradient: "linear-gradient(135deg, #667EEA 0%, #764BA2 100%)",
-    suffix: "Activos",
+    icon: "mdi-account-group-outline",
+    color: "#4F46E5",
+    badge: "Activos",
   },
   {
-    title: "Unidades en MOF",
-    value: unidadesStore.unidades.length || statsData.value.totalUnidades,
-    icon: "mdi-sitemap",
-    gradient: "linear-gradient(135deg, #4FACFE 0%, #00F2FE 100%)",
-    suffix: "Registradas",
+    title: "Procedimientos Publicados",
+    value: totalPublicadosMpp.value,
+    icon: "mdi-check-circle-outline",
+    color: "#22D3EE",
+    badge: "Vigentes",
   },
+]);
+
+const quickAccess = computed(() => [
+  ...(canEditMpp.value
+    ? [{ label: "Generador", icon: "mdi-sitemap-outline", to: "/mpp/gestion-mpp", color: "#4338CA", soft: "#EEF2FF", border: "#E0E7FF" }]
+    : []),
+  { label: "Historial", icon: "mdi-history", to: "/mpp/historial-mpp", color: "#0F766E", soft: "#F0FDFA", border: "#CCFBF1" },
 ]);
 </script>
 
@@ -606,130 +633,39 @@ const stats = computed(() => [
 
   <!-- ===================== DASHBOARD GENERAL ===================== -->
   <v-container v-else fluid class="pa-0">
-    <div class="mb-6">
-      <h1 class="text-h4 font-weight-black mb-1 text-slate-800">Panel de Control</h1>
-      <div class="text-body-2 d-flex align-center text-slate-500">
-        <v-icon size="18" class="mr-2">mdi-home</v-icon>
-        <span>Inicio</span>
-        <v-icon size="16" class="mx-1">mdi-chevron-right</v-icon>
-        <span class="font-weight-bold text-primary">Vista General</span>
-      </div>
-    </div>
+    <DashboardHeader title="Panel de Control" :can-create="canEditMpp" />
 
-    <v-row>
-      <v-col v-for="stat in stats" :key="stat.title" cols="12" sm="6" md="3">
-        <v-card class="rounded-xl border-0 shadow-sm" elevation="2">
-          <v-card-text class="pa-5">
-            <div class="d-flex align-center justify-space-between mb-4">
-              <div class="pa-3 rounded-lg" :style="{ background: stat.gradient }">
-                <v-icon color="white" size="24">{{ stat.icon }}</v-icon>
-              </div>
-              <v-chip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
-                {{ stat.suffix }}
-              </v-chip>
-            </div>
-            <div class="text-h4 font-weight-black mb-1 text-slate-800">
-              {{ stat.value }}
-            </div>
-            <div class="text-caption font-weight-bold text-uppercase text-slate-500" style="letter-spacing: 1px;">
-              {{ stat.title }}
-            </div>
-          </v-card-text>
-        </v-card>
+    <v-row class="mb-2">
+      <v-col v-for="stat in stats" :key="stat.title" cols="12" sm="6" lg="3">
+        <KpiCard v-bind="stat" :loading="loadingMpp" />
       </v-col>
     </v-row>
 
-    <v-row class="mt-4">
-      <v-col cols="12" md="8">
-        <v-card class="rounded-xl border-0 shadow-sm" elevation="2">
-          <v-card-title class="pa-5 pb-2 d-flex align-center">
-            <v-icon start color="primary" class="mr-2">mdi-history</v-icon>
-            <span class="text-h6 font-weight-black text-slate-800">
-              Últimas Unidades Incorporadas
-            </span>
-          </v-card-title>
-          <v-divider class="mx-5" />
-          <v-card-text class="pa-0">
-            <v-list v-if="actividadesRecientes.length" lines="two" class="bg-transparent">
-              <v-list-item
-                v-for="u in actividadesRecientes"
-                :key="u.id"
-                class="px-5 border-b"
-              >
-                <template #prepend>
-                  <v-avatar :style="{ backgroundColor: u.color }" size="40" class="elevation-2">
-                    <v-icon color="white" size="20">mdi-office-building</v-icon>
-                  </v-avatar>
-                </template>
-                <v-list-item-title class="font-weight-bold text-body-1">{{ u.nombre }}</v-list-item-title>
-                <v-list-item-subtitle class="text-caption">
-                  Código: <span class="font-weight-black text-primary">{{ u.codigo }}</span> • {{ u.fecha }}
-                </v-list-item-subtitle>
-                <template #append>
-                  <v-btn
-                    icon
-                    variant="tonal"
-                    size="x-small"
-                    color="primary"
-                    to="/mof/organigrama-unidades"
-                  >
-                    <v-icon size="14">mdi-arrow-right</v-icon>
-                  </v-btn>
-                </template>
-              </v-list-item>
-            </v-list>
-            <div v-else class="text-center py-12" style="color: #94A3B8;">
-              <v-icon size="64" color="#CBD5E1">mdi-database-off</v-icon>
-              <p class="mt-4 font-weight-bold">No hay actividad registrada aún</p>
-            </div>
-          </v-card-text>
-          <v-card-actions class="pa-4">
-            <v-btn block variant="text" color="primary" to="/mof/listar-unidades" class="font-weight-bold">
-              Ver todas las unidades
-            </v-btn>
-          </v-card-actions>
-        </v-card>
+    <v-row align="start">
+      <v-col cols="12" lg="8">
+        <RecentProceduresCard
+          :items="ultimosModificados"
+          :total="totalProcedimientosMpp"
+          :loading="loadingMpp"
+          :can-create="canEditMpp"
+          :format-fecha="formatFecha"
+          @open="openDetalle"
+          @ver-historial="irHistorial"
+        />
       </v-col>
 
-      <v-col cols="12" md="4">
-        <v-card class="rounded-xl border-0 shadow-sm bg-indigo-darken-4 text-white" elevation="2">
-          <v-card-text class="pa-6">
-            <div class="text-h5 font-weight-black mb-2">Bienvenido, {{ authStore.user?.nombre }}</div>
-            <p class="text-body-2 opacity-80 mb-6">
-              Estás operando en el módulo de gestión organizacional de la UMSA.
-            </p>
-            <v-btn block color="white" variant="elevated" class="text-indigo-darken-4 font-weight-black rounded-lg" to="/mof/organigrama-unidades">
-              Ir al Organigrama
-            </v-btn>
-          </v-card-text>
-        </v-card>
-
-        <v-card class="rounded-xl border-0 shadow-sm mt-4" elevation="2">
-          <v-card-title class="pa-5 pb-0 text-subtitle-1 font-weight-black">Acceso Rápido</v-card-title>
-          <v-card-text class="pa-3">
-            <v-row dense>
-              <v-col cols="6">
-                <v-btn block variant="tonal" color="indigo" height="80" class="flex-column" to="/mof/listar-unidades">
-                  <v-icon size="28" class="mb-1">mdi-format-list-bulleted</v-icon>
-                  <span class="text-xxs">Lista</span>
-                </v-btn>
-              </v-col>
-              <v-col cols="6">
-                <v-btn block variant="tonal" color="teal" height="80" class="flex-column" to="/configuracion">
-                  <v-icon size="28" class="mb-1">mdi-cog-outline</v-icon>
-                  <span class="text-xxs">Ajustes</span>
-                </v-btn>
-              </v-col>
-            </v-row>
-          </v-card-text>
-        </v-card>
+      <v-col cols="12" lg="4" class="d-flex flex-column ga-6">
+        <StatusBreakdownCard
+          :items="estadoResumen"
+          :total="totalProcedimientosMpp"
+          :loading="loadingMpp"
+        />
+        <QuickAccessCard :items="quickAccess" />
       </v-col>
     </v-row>
   </v-container>
 </template>
 
 <style scoped>
-.line-height-1-1 { line-height: 1.1; }
-.text-xxs { font-size: 10px; font-weight: 700; text-transform: uppercase; }
 .border-b { border-bottom: 1px solid rgba(0, 0, 0, 0.06); }
 </style>
