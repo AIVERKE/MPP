@@ -20,6 +20,7 @@ const mockRepository = () => ({
   create: jest.fn(),
   save: jest.fn(),
   softRemove: jest.fn(),
+  query: jest.fn(),
 });
 
 const mockAuditoriaService = () => ({
@@ -33,20 +34,26 @@ const mockSeguridadService = () => ({
 describe('FlujoService', () => {
   let service: FlujoService;
   let figuraRepo: ReturnType<typeof mockRepository>;
+  let operacionRepo: ReturnType<typeof mockRepository>;
+  let operacionCargoRepo: ReturnType<typeof mockRepository>;
+  let cargoRepo: ReturnType<typeof mockRepository>;
 
   beforeEach(async () => {
     figuraRepo = mockRepository();
+    operacionRepo = mockRepository();
+    operacionCargoRepo = mockRepository();
+    cargoRepo = mockRepository();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         FlujoService,
-        { provide: getRepositoryToken(Operacion), useValue: mockRepository() },
+        { provide: getRepositoryToken(Operacion), useValue: operacionRepo },
         { provide: getRepositoryToken(Actividad), useValue: mockRepository() },
         { provide: getRepositoryToken(Accion), useValue: mockRepository() },
         { provide: getRepositoryToken(Figura), useValue: figuraRepo },
         {
           provide: getRepositoryToken(OperacionCargo),
-          useValue: mockRepository(),
+          useValue: operacionCargoRepo,
         },
         { provide: getRepositoryToken(Tarea), useValue: mockRepository() },
         {
@@ -57,7 +64,7 @@ describe('FlujoService', () => {
           provide: getRepositoryToken(Procedimiento),
           useValue: mockRepository(),
         },
-        { provide: getRepositoryToken(Cargo), useValue: mockRepository() },
+        { provide: getRepositoryToken(Cargo), useValue: cargoRepo },
         { provide: AuditoriaService, useValue: mockAuditoriaService() },
         { provide: SeguridadService, useValue: mockSeguridadService() },
       ],
@@ -145,6 +152,53 @@ describe('FlujoService', () => {
       await expect(
         service.updateFigura(1, { codigo: 'rombo' }),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('operacion-cargos con unidad', () => {
+    const dto = {
+      id_operacion: 5,
+      id_cargo: 7,
+      id_unidad: 3,
+      tipo_participacion: 'Responsable',
+    };
+
+    beforeEach(() => {
+      operacionRepo.findOne.mockResolvedValue({ id_operaciones: 5 });
+      cargoRepo.findOne.mockResolvedValue({ id_cargo: 7 });
+    });
+
+    it('guarda id_unidad cuando el cargo pertenece a la unidad', async () => {
+      cargoRepo.query.mockResolvedValue([{ '?column?': 1 }]);
+      operacionCargoRepo.create.mockReturnValue({ ...dto });
+      operacionCargoRepo.save.mockResolvedValue({ id: 1, ...dto });
+      operacionCargoRepo.findOne.mockResolvedValue({ id: 1, ...dto });
+
+      const result = await service.createOperacionCargo(dto);
+
+      expect(cargoRepo.query).toHaveBeenCalledWith(expect.any(String), [3, 7]);
+      expect(operacionCargoRepo.create).toHaveBeenCalledWith(dto);
+      expect(result.id_unidad).toBe(3);
+    });
+
+    it('rechaza un cargo que no pertenece a la unidad', async () => {
+      cargoRepo.query.mockResolvedValue([]);
+
+      await expect(service.createOperacionCargo(dto)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(operacionCargoRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('no valida unidad cuando no se envía id_unidad', async () => {
+      const sinUnidad = { ...dto, id_unidad: undefined };
+      operacionCargoRepo.create.mockReturnValue(sinUnidad);
+      operacionCargoRepo.save.mockResolvedValue({ id: 2, ...sinUnidad });
+      operacionCargoRepo.findOne.mockResolvedValue({ id: 2, ...sinUnidad });
+
+      await service.createOperacionCargo(sinUnidad);
+
+      expect(cargoRepo.query).not.toHaveBeenCalled();
     });
   });
 });

@@ -155,6 +155,7 @@ const rows = ref([
     solicitante: "",
     accionId: null,
     responsableCargoId: null,
+    responsableUnidadId: null,
     status: "idle", // 'idle', 'saving', 'saved', 'error'
     savedIds: {
       operacion: null,
@@ -184,6 +185,7 @@ const MATRIX_FIELDS_TO_WATCH = [
   "texto_figura",
   "accionId",
   "responsableCargoId",
+  "responsableUnidadId",
   "riesgo",
   "control",
   "requisitos",
@@ -291,14 +293,15 @@ watch(
 );
 
 // Función para manejar el clic en la celda del carril (Asignar Responsable y Guardar)
-const handleCellClick = (row, cargoId) => {
-  const cId = Number(cargoId);
-
-  // Si ya es el responsable, lo quitamos (toggle)
-  if (row.responsableCargoId && Number(row.responsableCargoId) === cId) {
+// Se guarda cargo + unidad: un mismo cargo puede existir en varias unidades.
+const handleCellClick = (row, cargo) => {
+  if (rowLaneKey(row) === cargo.laneKey) {
+    // Ya es el responsable en este carril: quitar (toggle)
     row.responsableCargoId = null;
+    row.responsableUnidadId = null;
   } else {
-    row.responsableCargoId = cId;
+    row.responsableCargoId = Number(cargo.id_cargo);
+    row.responsableUnidadId = Number(cargo.unitId);
   }
   // El watch de rows detectará el cambio y disparará el auto-guardado
 };
@@ -353,22 +356,20 @@ const allDisplayCargos = computed(() =>
   swimlaneGroups.value.flatMap((g) => g.cargos),
 );
 
-/** Índice de la primera columna que muestra un cargo para su unidad correspondiente. */
-const primaryCargoColumnIndex = (cargoId, unitId) => {
-  const cId = Number(cargoId);
-  const uId = unitId ? Number(unitId) : null;
-  return allDisplayCargos.value.findIndex((c) => {
-    const matchCargo = Number(c.id_cargo) === cId;
-    const matchUnit = uId ? Number(c.unitId) === uId : true;
-    return matchCargo && matchUnit;
-  });
+/**
+ * Carril (laneKey "unidad:cargo") donde se dibuja la figura de una fila.
+ * Si la fila no tiene unidad guardada (datos anteriores a id_unidad),
+ * se usa el primer carril visible con ese cargo.
+ */
+const rowLaneKey = (row) => {
+  const cId = Number(row.responsableCargoId);
+  if (!cId) return null;
+  if (row.responsableUnidadId) return `${Number(row.responsableUnidadId)}:${cId}`;
+  const first = allDisplayCargos.value.find((c) => Number(c.id_cargo) === cId);
+  return first ? first.laneKey : null;
 };
 
-const shouldShowFlowNode = (row, cargo, cargoIndex) => {
-  if (Number(row.responsableCargoId) !== Number(cargo.id_cargo)) return false;
-  const firstIndex = primaryCargoColumnIndex(cargo.id_cargo, cargo.unitId);
-  return firstIndex === cargoIndex;
-};
+const shouldShowFlowNode = (row, cargo) => rowLaneKey(row) === cargo.laneKey;
 
 const cargoColumnKey = (cargo, index) =>
   `lane-${cargo.unitId}-${cargo.id_cargo}-${index}`;
@@ -435,6 +436,7 @@ const addRow = () => {
     solicitante: "",
     accionId: null,
     responsableCargoId: null,
+    responsableUnidadId: null,
     status: "idle",
     savedIds: {
       operacion: null,
@@ -500,6 +502,7 @@ const removeRow = async (index) => {
       solicitante: "",
       accionId: null,
       responsableCargoId: null,
+      responsableUnidadId: null,
       status: "idle",
       savedIds: {
         operacion: null,
@@ -1270,20 +1273,31 @@ onMounted(async () => {
       if (existingRows && existingRows.length > 0) {
         rows.value = existingRows;
 
-        // Auto-activar carriles basados en los cargos responsables encontrados (por consistencia)
-        const activeCargos = [
-          ...new Set(existingRows.map((r) => r.responsableCargoId).filter(Boolean)),
-        ];
-        activeCargos.forEach((cId) => {
-          const numCargoId = Number(cId);
-          mppStore.unidades.forEach((u) => {
-            if ((u.cargos || []).some((c) => Number(c.id_cargo) === numCargoId)) {
-              const laneKey = `${Number(u.id_unidad || u.id)}:${numCargoId}`;
-              if (!selectedCargoKeys.value.includes(laneKey)) {
-                selectedCargoKeys.value.push(laneKey);
-              }
+        // Auto-activar solo el carril de cada responsable (unidad + cargo)
+        existingRows.forEach((r) => {
+          const numCargoId = Number(r.responsableCargoId);
+          if (!numCargoId) return;
+          if (r.responsableUnidadId) {
+            const laneKey = `${Number(r.responsableUnidadId)}:${numCargoId}`;
+            if (!selectedCargoKeys.value.includes(laneKey)) {
+              selectedCargoKeys.value.push(laneKey);
             }
-          });
+            return;
+          }
+          // Datos antiguos sin unidad: si ya hay un carril con ese cargo, se usa ése;
+          // si no, se activa solo en la primera unidad que tenga el cargo.
+          const yaVisible = selectedCargoKeys.value.some(
+            (k) => Number(k.split(":")[1]) === numCargoId,
+          );
+          if (yaVisible) return;
+          const unidad = mppStore.unidades.find((u) =>
+            (u.cargos || []).some((c) => Number(c.id_cargo) === numCargoId),
+          );
+          if (unidad) {
+            selectedCargoKeys.value.push(
+              `${Number(unidad.id_unidad || unidad.id)}:${numCargoId}`,
+            );
+          }
         });
 
         await refreshCondicionesBadges();
@@ -1965,10 +1979,10 @@ watch(
               v-for="(cargo, cargoIdx) in allDisplayCargos"
               :key="cargoColumnKey(cargo, cargoIdx)"
               class="text-center diagram-cell"
-              @click="handleCellClick(row, cargo.id_cargo)"
+              @click="handleCellClick(row, cargo)"
             >
               <div
-                v-if="shouldShowFlowNode(row, cargo, cargoIdx)"
+                v-if="shouldShowFlowNode(row, cargo)"
                 class="cell-flow-node-wrap"
               >
                 <div
@@ -1995,7 +2009,7 @@ watch(
               <!-- Botón compacto en esquina libre de la celda solo para rombos -->
               <v-tooltip
                 v-if="
-                  shouldShowFlowNode(row, cargo, cargoIdx) &&
+                  shouldShowFlowNode(row, cargo) &&
                   getActionVisuals(row.accionId).codigoFigura === 'rombo'
                 "
                 text="Configurar rutas IF / ELSE"
@@ -2016,7 +2030,7 @@ watch(
               </v-tooltip>
 
               <div
-                v-if="!shouldShowFlowNode(row, cargo, cargoIdx)"
+                v-if="!shouldShowFlowNode(row, cargo)"
                 class="empty-lane-placeholder"
               >
                 <v-icon size="16" class="empty-lane-icon">mdi-plus-circle-outline</v-icon>
@@ -2863,7 +2877,7 @@ watch(
                     >
                       <!-- Si este cargo es responsable, renderizar la figura (solo 1ª columna si el cargo se repite) -->
                       <div 
-                        v-if="shouldShowFlowNode(row, cargo, cargoIdx)"
+                        v-if="shouldShowFlowNode(row, cargo)"
                         class="preview-node d-flex align-center justify-center text-center pa-4 mx-auto"
                         :data-row-nro="row.nro"
                         :class="getActionVisuals(row.accionId).codigoFigura"

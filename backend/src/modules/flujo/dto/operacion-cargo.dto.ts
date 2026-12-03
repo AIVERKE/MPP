@@ -14,6 +14,15 @@ export class CreateOperacionCargoDto {
   id_cargo: number;
 
   @ApiProperty({
+    description:
+      'ID de la unidad del cargo (un mismo cargo puede existir en varias unidades)',
+    example: 1,
+    required: false,
+    nullable: true,
+  })
+  id_unidad?: number | null;
+
+  @ApiProperty({
     description: 'Tipo de participación (Responsable, Consultor, etc.)',
     example: 'Responsable',
     examples: {

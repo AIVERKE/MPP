@@ -1019,7 +1019,7 @@
                           <th class="preview-step-subheader"></th>
                           <th
                             v-for="cargo in allDisplayCargos"
-                            :key="cargo.id_cargo"
+                            :key="cargo.laneKey"
                             class="preview-cargo-header text-center"
                           >
                             {{ cargo.nombre }}
@@ -1038,14 +1038,13 @@
                           <!-- Celdas de los carriles -->
                           <td
                             v-for="cargo in allDisplayCargos"
-                            :key="cargo.id_cargo"
+                            :key="cargo.laneKey"
                             class="preview-lane-cell text-center"
                           >
                             <!-- Si este cargo es responsable, renderizar la figura -->
                             <div
                               v-if="
-                                Number(row.responsableCargoId) ===
-                                Number(cargo.id_cargo)
+                                rowLaneKey(row) === cargo.laneKey
                               "
                               class="preview-node d-flex align-center justify-center text-center pa-3 mx-auto"
                               :data-row-nro="row.nro"
@@ -1346,6 +1345,7 @@ const loadProcedureFlow = async (procId) => {
         tarea: tarea.descripcion || "-",
         responsableCargo: respCargoName,
         responsableCargoId: respCargoId,
+        responsableUnidadId: responsable.id_unidad || null,
         accionId:
           actividad.id_accion || actividad.accion?.id_accion || op.id_accion,
         texto_figura: tarea.texto_figura || tarea.descripcion || "",
@@ -1525,42 +1525,65 @@ const activeFlow = computed(() => {
 });
 
 // Swimlanes computados dinámicamente para la vista diagrama
+const laneKeyOf = (unitId, cargoId) => `${Number(unitId) || 0}:${Number(cargoId)}`;
+
+/** Unidad del carril de una fila: la guardada, o la primera unidad que tenga el cargo (datos antiguos). */
+const resolveRowUnitId = (row) => {
+  if (row.responsableUnidadId) return Number(row.responsableUnidadId);
+  const id = Number(row.responsableCargoId);
+  const parentUnit = (mppStore.unidades || []).find((u) =>
+    (u.cargos || []).some((c) => Number(c.id_cargo) === id),
+  );
+  return parentUnit ? Number(parentUnit.id_unidad || parentUnit.id) : null;
+};
+
+const rowLaneKey = (row) =>
+  row.responsableCargoId
+    ? laneKeyOf(resolveRowUnitId(row), row.responsableCargoId)
+    : null;
+
+// Swimlanes computados dinámicamente para la vista diagrama (un carril por unidad + cargo)
 const allDisplayCargos = computed(() => {
   const rows = activeFlow.value || [];
-  const cargoIds = Array.from(
-    new Set(
-      rows
-        .map((r) => Number(r.responsableCargoId))
-        .filter((id) => !isNaN(id) && id > 0),
-    ),
-  );
-
   const list = [];
-  cargoIds.forEach((id) => {
+  const seen = new Set();
+
+  rows.forEach((r) => {
+    const id = Number(r.responsableCargoId);
+    if (isNaN(id) || id <= 0) return;
+    const unitId = resolveRowUnitId(r);
+    const laneKey = laneKeyOf(unitId, id);
+    if (seen.has(laneKey)) return;
+
     const cargo = (mppStore.cargos || []).find(
       (c) => Number(c.id_cargo) === id,
     );
-    if (cargo) {
-      let unitId = null;
-      let unitName = "Unidad Externa";
+    if (!cargo) return;
+    seen.add(laneKey);
 
-      const parentUnit = (mppStore.unidades || []).find((u) =>
-        (u.cargos || []).some((c) => Number(c.id_cargo) === id),
-      );
-      if (parentUnit) {
-        unitId = parentUnit.id_unidad || parentUnit.id;
-        unitName = parentUnit.nombre || parentUnit.nombre_unidad;
-      }
+    const unit = unitId
+      ? (mppStore.unidades || []).find(
+          (u) => Number(u.id_unidad || u.id) === unitId,
+        )
+      : null;
 
-      list.push({
-        id_cargo: id,
-        nombre: cargo.denominacion || cargo.nombre,
-        unitId,
-        unitName,
-      });
-    }
+    list.push({
+      id_cargo: id,
+      nombre: cargo.denominacion || cargo.nombre,
+      unitId,
+      unitName: unit ? unit.nombre || unit.nombre_unidad : "Unidad Externa",
+      laneKey,
+    });
   });
-  return list;
+
+  // Agrupar por unidad (en orden de aparición) para que las columnas coincidan con la cabecera
+  const unitOrder = [];
+  list.forEach((c) => {
+    if (!unitOrder.includes(c.unitId || 0)) unitOrder.push(c.unitId || 0);
+  });
+  return list.sort(
+    (x, y) => unitOrder.indexOf(x.unitId || 0) - unitOrder.indexOf(y.unitId || 0),
+  );
 });
 
 const swimlaneGroups = computed(() => {

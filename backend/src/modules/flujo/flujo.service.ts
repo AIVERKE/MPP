@@ -494,6 +494,23 @@ export class FlujoService {
 
   // --- OperacionCargo ---
 
+  /** Verifica que el cargo pertenezca a la unidad indicada (tabla unidad_cargos). */
+  private async validarCargoEnUnidad(
+    idCargo: number,
+    idUnidad?: number | null,
+  ): Promise<void> {
+    if (idUnidad == null) return;
+    const filas: unknown[] = await this.cargoRepository.query(
+      `SELECT 1 FROM "unidad_cargos" WHERE "id_unidad" = $1 AND "id_cargo" = $2 LIMIT 1`,
+      [Number(idUnidad), Number(idCargo)],
+    );
+    if (!filas.length) {
+      throw new BadRequestException(
+        `El cargo con ID ${idCargo} no pertenece a la unidad con ID ${idUnidad}`,
+      );
+    }
+  }
+
   async createOperacionCargo(
     createDto: CreateOperacionCargoDto,
     idUsuario?: number,
@@ -517,6 +534,8 @@ export class FlujoService {
         throw new BadRequestException(`Cargo con ID ${id_cargo} no encontrado`);
       }
     }
+
+    await this.validarCargoEnUnidad(id_cargo, createDto.id_unidad);
 
     const registro = this.operacionCargoRepository.create(createDto);
     const saved = await this.operacionCargoRepository.save(registro);
@@ -576,6 +595,13 @@ export class FlujoService {
       if (!exist) {
         throw new BadRequestException(`Cargo con ID ${id_cargo} no encontrado`);
       }
+    }
+
+    if (updateDto.id_unidad != null) {
+      await this.validarCargoEnUnidad(
+        id_cargo ?? registro.id_cargo,
+        updateDto.id_unidad,
+      );
     }
 
     Object.assign(registro, updateDto);

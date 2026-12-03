@@ -369,6 +369,7 @@ export default class ProcedimientosDemoSeeder implements Seeder {
         manager.create(OperacionCargo, {
           id_operacion: operacion.id_operaciones,
           id_cargo: carril.cargo.id_cargo,
+          id_unidad: carril.unidad.id_unidad,
           tipo_participacion: 'Responsable',
         }),
       );

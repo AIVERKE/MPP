@@ -10,6 +10,7 @@ import {
 } from 'typeorm';
 import { Operacion } from './operacion.entity';
 import { Cargo } from '../../estructura-organizacional/entities/cargo.entity';
+import { Unidad } from '../../estructura-organizacional/entities/unidad.entity';
 
 @Entity('operacion_cargo')
 export class OperacionCargo {
@@ -22,6 +23,9 @@ export class OperacionCargo {
   @Column({ name: 'id_cargo' })
   id_cargo: number;
 
+  @Column({ name: 'id_unidad', type: 'integer', nullable: true })
+  id_unidad?: number | null;
+
   @Column({ nullable: true })
   tipo_participacion: string;
 
@@ -32,6 +36,10 @@ export class OperacionCargo {
   @ManyToOne(() => Cargo)
   @JoinColumn({ name: 'id_cargo' })
   cargo: Cargo;
+
+  @ManyToOne(() => Unidad, { nullable: true })
+  @JoinColumn({ name: 'id_unidad' })
+  unidad?: Unidad;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamp' })
   createdAt: Date;

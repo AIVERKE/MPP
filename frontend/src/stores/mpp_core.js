@@ -373,7 +373,7 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
             // 4. Responsable
             let respId = savedIds.responsable ? Number(savedIds.responsable) : null;
             if (row.responsableCargoId) {
-                const respData = { id_operacion: opId, id_cargo: Number(row.responsableCargoId), tipo_participacion: 'Responsable' };
+                const respData = { id_operacion: opId, id_cargo: Number(row.responsableCargoId), id_unidad: row.responsableUnidadId ? Number(row.responsableUnidadId) : null, tipo_participacion: 'Responsable' };
                 if (respId) {
                     console.log(`🔄 [API-Store] Cambiando Cargo Responsable. Eliminando anterior relacion ID: ${respId} y creando nueva relacion para Cargo: ${row.responsableCargoId}`);
                     await axios.delete(`${BASE_URL_FLUX}/operacion-cargos/${respId}`).catch((err) => {
@@ -504,7 +504,7 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
                     id: `db-${idOp}`, nro: op.orden || 1, requisitos: reqEntrada.descripcion || "", actividad: actividad.descripcion || "",
                     tarea: tarea.descripcion || "", texto_figura: tarea.texto_figura || tarea.descripcion || "", referencia: referencia.nombre || "", solicitante: solicitanteReq.descripcion || "",
                     riesgo: riesgo.descripcion || "", control: control.descripcion || "",
-                    salida: op.salida || "", plazo: op.plazo || 0, accionId: tarea.id_accion || null, responsableCargoId: responsable.id_cargo || null,
+                    salida: op.salida || "", plazo: op.plazo || 0, accionId: tarea.id_accion || null, responsableCargoId: responsable.id_cargo || null, responsableUnidadId: responsable.id_unidad || null,
                     status: 'idle',
                     savedIds: {
                         operacion: idOp, actividad: idAct || null, tarea: tarea.id_tarea || null, responsable: responsable.id || null,
