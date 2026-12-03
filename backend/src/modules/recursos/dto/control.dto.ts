@@ -1,10 +1,12 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsInt, IsOptional, IsString } from 'class-validator';
 
 export class CreateControlDto {
   @ApiProperty({
     description: 'ID de la operación asociada al control',
     example: 1,
   })
+  @IsInt()
   id_operacion: number;
 
   @ApiProperty({
@@ -12,6 +14,8 @@ export class CreateControlDto {
     example: 'Uso de UPS y generadores eléctricos.',
     required: false,
   })
+  @IsOptional()
+  @IsString()
   descripcion?: string;
 
   @ApiProperty({
@@ -19,6 +23,8 @@ export class CreateControlDto {
     example: 'Preventivo',
     required: false,
   })
+  @IsOptional()
+  @IsString()
   tipo_control?: string;
 }
 

@@ -1,4 +1,5 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsInt, IsString } from 'class-validator';
 
 export class CreateAccionDto {
   @ApiProperty({
@@ -9,6 +10,7 @@ export class CreateAccionDto {
       ejemplo2: { value: 'Revisar' },
     },
   })
+  @IsString()
   nombre_accion: string;
 
   @ApiProperty({
@@ -16,6 +18,7 @@ export class CreateAccionDto {
       'ID de la figura del catálogo GET /flujo/figuras. Define qué forma visual tendrá esta acción en el diagrama.',
     example: 2,
   })
+  @IsInt()
   id_figura: number;
 }
 

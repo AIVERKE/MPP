@@ -5,9 +5,13 @@ import { EstructuraOrganizacionalController } from './estructura-organizacional.
 import { Unidad } from './entities/unidad.entity';
 import { Cargo } from './entities/cargo.entity';
 import { Instalacion } from './entities/instalacion.entity';
+import { SeguridadModule } from '../seguridad/seguridad.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Unidad, Cargo, Instalacion])],
+  imports: [
+    TypeOrmModule.forFeature([Unidad, Cargo, Instalacion]),
+    SeguridadModule,
+  ],
   controllers: [EstructuraOrganizacionalController],
   providers: [EstructuraOrganizacionalService],
   exports: [EstructuraOrganizacionalService],

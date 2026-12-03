@@ -7,7 +7,11 @@ import {
   Param,
   Delete,
   ParseIntPipe,
+  UseGuards,
 } from '@nestjs/common';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { ROLES_MPP } from '../seguridad/roles.constants';
 import { EstructuraOrganizacionalService } from './estructura-organizacional.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { CreateCargoDto, UpdateCargoDto } from './dto/cargo.dto';
@@ -24,6 +28,8 @@ export class EstructuraOrganizacionalController {
 
   // --- Cargos ---
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Post('cargos')
   @ApiOperation({
     summary: 'Crear un nuevo cargo',
@@ -63,6 +69,8 @@ export class EstructuraOrganizacionalController {
     return this.service.findOneCargo(id);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Patch('cargos/:id')
   @ApiOperation({ summary: 'Actualizar un cargo por ID' })
   @ApiParam({ name: 'id', description: 'ID del cargo' })
@@ -75,6 +83,8 @@ export class EstructuraOrganizacionalController {
     return this.service.updateCargo(id, updateCargoDto);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Delete('cargos/:id')
   @ApiOperation({ summary: 'Eliminar un cargo (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID del cargo' })
@@ -86,6 +96,8 @@ export class EstructuraOrganizacionalController {
 
   // --- Unidades ---
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Post('unidades')
   @ApiOperation({ summary: 'Crear una nueva unidad' })
   @ApiResponse({ status: 201, description: 'Unidad creada exitosamente.' })
@@ -113,6 +125,8 @@ export class EstructuraOrganizacionalController {
     return this.service.findOneUnidad(id);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Patch('unidades/:id')
   @ApiOperation({ summary: 'Actualizar una unidad por ID' })
   @ApiParam({ name: 'id', description: 'ID de la unidad' })
@@ -125,6 +139,8 @@ export class EstructuraOrganizacionalController {
     return this.service.updateUnidad(id, updateUnidadDto);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Delete('unidades/:id')
   @ApiOperation({ summary: 'Eliminar una unidad (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID de la unidad' })
@@ -136,6 +152,8 @@ export class EstructuraOrganizacionalController {
 
   // --- Instalaciones ---
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Post('instalaciones')
   @ApiOperation({ summary: 'Crear una nueva instalación' })
   @ApiResponse({
@@ -169,6 +187,8 @@ export class EstructuraOrganizacionalController {
     return this.service.findOneInstalacion(id);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Patch('instalaciones/:id')
   @ApiOperation({ summary: 'Actualizar una instalación por ID' })
   @ApiParam({ name: 'id', description: 'ID de la instalación' })
@@ -188,6 +208,8 @@ export class EstructuraOrganizacionalController {
     return this.service.updateInstalacion(id, updateInstalacionDto);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles(ROLES_MPP.SUPER_ADMIN)
   @Delete('instalaciones/:id')
   @ApiOperation({ summary: 'Eliminar una instalación (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID de la instalación' })

@@ -1,10 +1,12 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsInt, IsOptional, IsString } from 'class-validator';
 
 export class CreateActividadDto {
   @ApiProperty({
     description: 'ID de la operación a la que pertenece',
     example: 1,
   })
+  @IsInt()
   id_operaciones: number;
 
   @ApiProperty({
@@ -15,6 +17,7 @@ export class CreateActividadDto {
       ejemplo2: { value: 'Carga de datos en el sistema' },
     },
   })
+  @IsString()
   descripcion: string;
 
   @ApiProperty({
@@ -22,6 +25,8 @@ export class CreateActividadDto {
     example: 1,
     required: false,
   })
+  @IsOptional()
+  @IsInt()
   orden?: number;
 }
 

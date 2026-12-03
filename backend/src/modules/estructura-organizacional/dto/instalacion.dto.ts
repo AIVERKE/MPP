@@ -1,4 +1,5 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsInt, IsOptional, IsString } from 'class-validator';
 
 export class CreateInstalacionDto {
   @ApiProperty({
@@ -9,6 +10,7 @@ export class CreateInstalacionDto {
       ejemplo2: { value: 'Oficina Central' },
     },
   })
+  @IsString()
   nombre: string;
 
   @ApiProperty({
@@ -25,6 +27,8 @@ export class CreateInstalacionDto {
       },
     },
   })
+  @IsOptional()
+  @IsString()
   descripcion?: string;
 
   @ApiProperty({
@@ -32,6 +36,7 @@ export class CreateInstalacionDto {
       'ID de la unidad organizacional a la que pertenece la instalación',
     example: 1,
   })
+  @IsInt()
   id_unidad: number;
 }
 

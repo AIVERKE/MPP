@@ -33,7 +33,7 @@ const router = createRouter({
       path: '/auditoria',
       name: 'auditoria_sistema',
       component: () => import('../views/AuditoriaSistema.vue'),
-      meta: { requiresAuth: true }
+      meta: { requiresAuth: true, requiresSuperAdmin: true }
     },
     {
         path:"/mpp/gestion-mpp",
@@ -85,12 +85,12 @@ router.beforeEach((to, from, next) => {
   const authStore = useAuthStore()
   
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    next('/login')
+    next({ name: 'login', query: { redirect: to.fullPath } })
   } else if (to.name === 'login' && authStore.isAuthenticated) {
     next('/')
   } else if (to.meta.requiresSuperAdmin && !authStore.hasRole('Super admin')) {
     next('/')
-  } else if (to.meta.requiresMppWrite && authStore.isSoloConsultor) {
+  } else if (to.meta.requiresMppWrite && !authStore.canEditMpp) {
     next({ name: 'historial_mpp' })
   } else {
     next()

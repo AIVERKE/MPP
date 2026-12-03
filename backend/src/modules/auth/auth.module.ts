@@ -15,7 +15,7 @@ import { SeguridadModule } from '../seguridad/seguridad.module';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET', 'secret'),
+        secret: configService.getOrThrow<string>('JWT_SECRET'),
         signOptions: {
           expiresIn: configService.get<any>('JWT_EXPIRES_IN', '1d'),
         },

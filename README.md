@@ -7,7 +7,15 @@ Guía rápida y explícita para levantar el proyecto en dos modos:
 
 ## Quickstart (30 segundos)
 
-Desde la raíz del proyecto:
+Desde la raíz del proyecto, primero crea el `.env` con los secretos (no se versiona):
+
+```bash
+cp .env.example .env
+# Edita .env: define POSTGRES_PASSWORD y un JWT_SECRET aleatorio (mín. 32 caracteres):
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+Luego:
 
 ```bash
 docker compose up --build -d
@@ -18,7 +26,11 @@ docker compose up -d backend frontend
 Abrir:
 
 - Frontend: `http://localhost:5173`
-- Swagger: `http://localhost:3000/api`
+- Swagger: `http://localhost:3000/api` (solo si `SWAGGER_ENABLED=true` en `.env`; en Docker el backend corre con `NODE_ENV=production`)
+
+> **Volumen de PostgreSQL ya existente:** `POSTGRES_PASSWORD` solo se aplica al crear el volumen. Si ya tenías datos creados con la contraseña anterior (`postgres`), usa ese mismo valor en `.env` o cámbiala dentro de la BD (`ALTER USER postgres PASSWORD '...'`).
+>
+> **Toda la API exige autenticación (JWT)** salvo `POST /auth/login` y `GET /`. El backend no arranca si falta `JWT_SECRET` o si en producción usa un valor de ejemplo o de menos de 32 caracteres.
 
 ## Qué incluye el repositorio
 

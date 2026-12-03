@@ -301,7 +301,7 @@ const handleLogout = async () => {
           </v-list-group>
 
           <v-list-item
-            v-if="!isSoloConsultor"
+            v-if="isSuperAdmin"
             prepend-icon="mdi-shield-account-outline"
             title="Auditoría del Sistema"
             to="/auditoria"

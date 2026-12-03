@@ -479,10 +479,12 @@ export class ProcedimientosDemoSeeder implements Seeder {
     if (!opIds.length) return;
 
     // Auditoría de los registros que se eliminarán (sus ids no volverán a existir)
-    const idsDe = async (sql: string) =>
-      ((await manager.query(sql, [opIds])) as Array<{ id: number }>).map(
-        (r) => r.id,
-      );
+    // Variable tipada (no `as`): el autofix de eslint elimina la aserción
+    // sobre `any` y deja `r` con any implícito, lo que rompe tsc en la CI.
+    const idsDe = async (sql: string): Promise<number[]> => {
+      const rows: Array<{ id: number }> = await manager.query(sql, [opIds]);
+      return rows.map((r) => r.id);
+    };
     const auditables: Array<[string, string]> = [
       ['Actividad', 'SELECT id_actividad AS id FROM "Actividad" WHERE id_operaciones = ANY($1)'],
       ['OperacionCargo', 'SELECT id FROM operacion_cargo WHERE id_operacion = ANY($1)'],

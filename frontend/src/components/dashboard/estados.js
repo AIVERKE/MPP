@@ -5,5 +5,8 @@ export const ESTADOS_MPP = [
   { estado: "Renovado", icon: "mdi-autorenew", color: "#0EA5E9", soft: "#F0F9FF", border: "#BAE6FD" },
 ];
 
+/** Valores válidos de estado_version (deben coincidir con el backend). */
+export const ESTADOS_VERSION = ESTADOS_MPP.map((e) => e.estado);
+
 export const estadoInfo = (estado) =>
   ESTADOS_MPP.find((e) => e.estado === estado) || ESTADOS_MPP[0];

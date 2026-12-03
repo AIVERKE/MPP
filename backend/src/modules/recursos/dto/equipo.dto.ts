@@ -1,10 +1,13 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsArray, IsInt, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreateEquipoDto {
   @ApiProperty({
     description: 'Nombre del equipo o infraestructura',
     example: 'Servidor Dell PowerEdge',
   })
+  @IsString()
   nombre: string;
 
   @ApiProperty({
@@ -12,6 +15,8 @@ export class CreateEquipoDto {
     example: 'Servidor de base de datos principal.',
     required: false,
   })
+  @IsOptional()
+  @IsString()
   descripcion?: string;
 
   @ApiProperty({
@@ -20,6 +25,10 @@ export class CreateEquipoDto {
     example: [1, 2],
     required: false,
   })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Type(() => Number)
   id_procedimientos?: number[];
 }
 

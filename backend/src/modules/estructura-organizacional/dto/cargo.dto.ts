@@ -1,4 +1,5 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsOptional, IsString } from 'class-validator';
 
 export class CreateCargoDto {
   @ApiProperty({
@@ -9,6 +10,7 @@ export class CreateCargoDto {
       ejemplo2: { value: 'Gerente General' },
     },
   })
+  @IsString()
   nombre: string;
 
   @ApiProperty({
@@ -26,6 +28,8 @@ export class CreateCargoDto {
       },
     },
   })
+  @IsOptional()
+  @IsString()
   descripcion?: string;
 }
 

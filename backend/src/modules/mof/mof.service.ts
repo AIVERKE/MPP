@@ -337,6 +337,13 @@ export class MofService implements OnModuleInit {
               const cargoIds: number[] = [];
 
               for (const p of personal) {
+                // Datos de un sistema externo: solo IDs enteros positivos.
+                if (!Number.isInteger(p.id) || p.id <= 0) {
+                  this.logger.warn(
+                    `Cargo con id inválido ignorado en unidad ${unidad.id_unidad}`,
+                  );
+                  continue;
+                }
                 if (!cargosMap.has(p.id)) {
                   cargosMap.set(p.id, {
                     id_cargo: p.id,
@@ -410,11 +417,14 @@ export class MofService implements OnModuleInit {
           const RELATION_BATCH_SIZE = 500;
           for (let i = 0; i < relations.length; i += RELATION_BATCH_SIZE) {
             const batch = relations.slice(i, i + RELATION_BATCH_SIZE);
-            const values = batch
-              .map((r) => `(${r.id_unidad}, ${r.id_cargo})`)
+            // Consulta parametrizada: los IDs vienen de una API externa.
+            const placeholders = batch
+              .map((_, idx) => `($${idx * 2 + 1}, $${idx * 2 + 2})`)
               .join(', ');
+            const params = batch.flatMap((r) => [r.id_unidad, r.id_cargo]);
             await queryRunner.query(
-              `INSERT INTO unidad_cargos (id_unidad, id_cargo) VALUES ${values} ON CONFLICT DO NOTHING`,
+              `INSERT INTO unidad_cargos (id_unidad, id_cargo) VALUES ${placeholders} ON CONFLICT DO NOTHING`,
+              params,
             );
           }
         }

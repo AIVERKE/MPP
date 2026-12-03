@@ -16,5 +16,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src ./src
+# No ejecutar como root dentro del contenedor.
+USER node
 EXPOSE 3000
 CMD ["npm", "run", "start:prod"]

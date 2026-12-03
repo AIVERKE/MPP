@@ -25,7 +25,6 @@ import {
   ApiNoContentResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { DenySoloConsultorGuard } from '../auth/guards/deny-solo-consultor.guard';
 import { CreateAccionDto, UpdateAccionDto } from './dto/accion.dto';
 import { AccionResponseDto } from './dto/accion-response.dto';
@@ -51,7 +50,7 @@ export class FlujoController {
   // --- Operaciones ---
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Post('operaciones')
   @ApiOperation({ summary: 'Crear una nueva operación' })
   @ApiResponse({ status: 201, description: 'Operación creada exitosamente.' })
@@ -64,9 +63,10 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
   @Get('operaciones')
-  @ApiOperation({ summary: 'Listar operaciones (Consultor: solo de publicados)' })
+  @ApiOperation({
+    summary: 'Listar operaciones (Consultor: solo de publicados)',
+  })
   @ApiResponse({
     status: 200,
     description: 'Lista de operaciones obtenida exitosamente.',
@@ -92,7 +92,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Patch('operaciones/:id')
   @ApiOperation({ summary: 'Actualizar una operación por ID' })
   @ApiParam({ name: 'id', description: 'ID de la operación' })
@@ -114,7 +114,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Delete('operaciones/:id')
   @ApiOperation({ summary: 'Eliminar una operación (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID de la operación' })
@@ -133,7 +133,7 @@ export class FlujoController {
   // --- Actividades ---
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Post('actividades')
   @ApiOperation({ summary: 'Crear una nueva actividad' })
   @ApiResponse({ status: 201, description: 'Actividad creada exitosamente.' })
@@ -165,7 +165,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Patch('actividades/:id')
   @ApiOperation({ summary: 'Actualizar una actividad por ID' })
   @ApiParam({ name: 'id', description: 'ID de la actividad' })
@@ -187,7 +187,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Delete('actividades/:id')
   @ApiOperation({ summary: 'Eliminar una actividad (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID de la actividad' })
@@ -206,7 +206,7 @@ export class FlujoController {
   // --- Figuras ---
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Post('figuras')
   @ApiOperation({
     summary: 'Crear una nueva figura',
@@ -251,7 +251,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Patch('figuras/:id')
   @ApiOperation({ summary: 'Actualizar una figura por ID' })
   @ApiParam({ name: 'id', description: 'ID de la figura' })
@@ -275,7 +275,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Delete('figuras/:id')
   @ApiOperation({ summary: 'Eliminar una figura (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID de la figura' })
@@ -291,7 +291,7 @@ export class FlujoController {
   // --- Acciones ---
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Post('acciones')
   @ApiOperation({
     summary: 'Crear una nueva acción',
@@ -338,7 +338,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Patch('acciones/:id')
   @ApiOperation({ summary: 'Actualizar una acción por ID' })
   @ApiParam({ name: 'id', description: 'ID de la acción' })
@@ -364,7 +364,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Delete('acciones/:id')
   @ApiOperation({ summary: 'Eliminar una acción (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID de la acción' })
@@ -380,7 +380,7 @@ export class FlujoController {
   // --- Operación-Cargo ---
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Post('operacion-cargos')
   @ApiOperation({ summary: 'Crear una nueva relación Operación-Cargo' })
   @ApiResponse({ status: 201, description: 'Relación creada exitosamente.' })
@@ -415,7 +415,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Patch('operacion-cargos/:id')
   @ApiOperation({ summary: 'Actualizar una relación Operación-Cargo por ID' })
   @ApiParam({ name: 'id', description: 'ID de la relación' })
@@ -437,7 +437,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Delete('operacion-cargos/:id')
   @ApiOperation({
     summary: 'Eliminar una relación Operación-Cargo (Borrado lógico)',
@@ -455,7 +455,7 @@ export class FlujoController {
   // --- Tareas ---
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Post('tareas')
   @ApiOperation({ summary: 'Crear una nueva tarea' })
   @ApiResponse({ status: 201, description: 'Tarea creada exitosamente.' })
@@ -487,7 +487,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Patch('tareas/:id')
   @ApiOperation({ summary: 'Actualizar una tarea por ID' })
   @ApiParam({ name: 'id', description: 'ID de la tarea' })
@@ -506,7 +506,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Delete('tareas/:id')
   @ApiOperation({ summary: 'Eliminar una tarea (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID de la tarea' })
@@ -522,15 +522,12 @@ export class FlujoController {
   // --- Condiciones de Tarea ---
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Post('condiciones')
   @ApiOperation({ summary: 'Crear una condición IF/ELSE para una tarea' })
   @ApiResponse({ status: 201, description: 'Condición creada exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createCondicion(
-    @Body() createDto: CreateCondicionTareaDto,
-    @Req() req: any,
-  ) {
+  createCondicion(@Body() createDto: CreateCondicionTareaDto, @Req() req: any) {
     return this.service.createCondicion(
       createDto,
       req.user?.userId ? Number(req.user.userId) : undefined,
@@ -561,7 +558,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Patch('condiciones/:id')
   @ApiOperation({ summary: 'Actualizar una condición por ID' })
   @ApiParam({ name: 'id', description: 'ID de la condición' })
@@ -583,7 +580,7 @@ export class FlujoController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, DenySoloConsultorGuard)
+  @UseGuards(DenySoloConsultorGuard)
   @Delete('condiciones/:id')
   @ApiOperation({ summary: 'Eliminar una condición (Borrado lógico)' })
   @ApiParam({ name: 'id', description: 'ID de la condición' })

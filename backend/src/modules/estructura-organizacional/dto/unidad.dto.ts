@@ -1,4 +1,6 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsArray, IsInt, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreateUnidadDto {
   @ApiProperty({
@@ -9,6 +11,7 @@ export class CreateUnidadDto {
       ejemplo2: { value: 'Departamento de Recursos Humanos' },
     },
   })
+  @IsString()
   nombre: string;
 
   @ApiProperty({
@@ -20,6 +23,8 @@ export class CreateUnidadDto {
       ejemplo2: { value: 'RRHH' },
     },
   })
+  @IsOptional()
+  @IsString()
   sigla?: string;
 
   @ApiProperty({
@@ -31,6 +36,8 @@ export class CreateUnidadDto {
       ejemplo2: { value: 'Nivel 3' },
     },
   })
+  @IsOptional()
+  @IsString()
   nivel?: string;
 
   @ApiProperty({
@@ -42,6 +49,8 @@ export class CreateUnidadDto {
       ejemplo2: { value: 'Asesoría' },
     },
   })
+  @IsOptional()
+  @IsString()
   tipo_unidad?: string;
 
   @ApiProperty({
@@ -50,6 +59,10 @@ export class CreateUnidadDto {
     example: [1, 2],
     required: false,
   })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Type(() => Number)
   id_cargos?: number[];
 }
 

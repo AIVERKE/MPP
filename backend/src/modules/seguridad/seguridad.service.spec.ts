@@ -31,5 +31,7 @@ describe('SeguridadService', () => {
     expect(service.esSoloConsultor(['Consultor'])).toBe(true);
     expect(service.esSoloConsultor(['Consultor', 'Elaborador'])).toBe(false);
     expect(service.esSoloConsultor(['Super admin'])).toBe(false);
+    // Sin roles = solo lectura (denegación por defecto)
+    expect(service.esSoloConsultor([])).toBe(true);
   });
 });
