@@ -28,8 +28,10 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      # Sin --fix: la CI solo verifica. `npm run lint` usa --fix y modificaba
+      # los archivos antes de tsc/build (lo que se compilaba no era el commit).
       - name: Revisar estilo de codigo
-        run: npm run lint
+        run: npx eslint "{src,apps,libs,test}/**/*.ts"
         continue-on-error: true
 
       - name: Verificar tipos y sintaxis
