@@ -3,7 +3,11 @@ import { ref, onMounted, onUnmounted, computed, watch, nextTick } from "vue";
 import { useDisplay } from "vuetify";
 import { useMppCoreStore } from "@/stores/mpp_core";
 import { resolveActionVisuals } from "@/utils/actionVisuals";
-import { buildOrthogonalPath } from "@/utils/flowGeometry";
+import {
+  buildFlowConnections,
+  buildRoundedPath,
+  resolveDecisionExitSides,
+} from "@/utils/flowGeometry";
 import FiguraSelect from "@/components/mpp/FiguraSelect.vue";
 import FiguraShapePreview from "@/components/mpp/FiguraShapePreview.vue";
 import { rules } from "@/utils/rules";
@@ -624,47 +628,70 @@ const recalculateCondicionConnections = () => {
       });
 
       const origin = toLocal(originEl.getBoundingClientRect());
+      const allNodes = Array.from(
+        container.querySelectorAll(".condicion-node"),
+      ).map((el) => toLocal(el.getBoundingClientRect()));
+      const minNodeLeft = allNodes.length
+        ? Math.min(...allNodes.map((n) => n.left))
+        : origin.left;
+      const maxNodeRight = allNodes.length
+        ? Math.max(...allNodes.map((n) => n.right))
+        : origin.right;
+
+      const gutterPad = 38;
+      const gutterRight = maxNodeRight + gutterPad;
+      const gutterLeft = Math.max(24, minNodeLeft - gutterPad);
 
       const buildPath = (targetSelector, color, label, side) => {
         const targetEl = container.querySelector(targetSelector);
         if (!targetEl) return null;
         const target = toLocal(targetEl.getBoundingClientRect());
-        const goingUp = target.y < origin.y - 8;
-        const offsetX = side === "left" ? -52 : 52;
-        const midX = (side === "left" ? Math.min(origin.x, target.x) : Math.max(origin.x, target.x)) + offsetX;
 
-        let path;
-        if (goingUp) {
-          // Destino anterior (hacia arriba): sale por el costado y entra por abajo del destino
-          const yStart = origin.y;
-          const yEnd = target.bottom;
-          path = `M ${origin.x} ${yStart} L ${midX} ${yStart} L ${midX} ${yEnd} L ${target.x} ${yEnd}`;
-        } else {
-          // Destino posterior (hacia abajo) o misma altura
-          const yStart = origin.y;
-          const yEnd = target.top;
-          path = `M ${origin.x} ${yStart} L ${midX} ${yStart} L ${midX} ${yEnd} L ${target.x} ${yEnd}`;
+        if (side === "right") {
+          const start = { x: origin.right + 2, y: origin.y };
+          const end = { x: target.right + 4, y: target.y };
+          const points = [
+            start,
+            { x: gutterRight, y: start.y },
+            { x: gutterRight, y: end.y },
+            end,
+          ];
+          return {
+            path: buildRoundedPath(points, 10),
+            color,
+            label,
+            labelX: gutterRight,
+            labelY: (start.y + end.y) / 2,
+          };
         }
 
+        const start = { x: origin.left - 2, y: origin.y };
+        const end = { x: target.left - 4, y: target.y };
+        const points = [
+          start,
+          { x: gutterLeft, y: start.y },
+          { x: gutterLeft, y: end.y },
+          end,
+        ];
         return {
-          path,
+          path: buildRoundedPath(points, 10),
           color,
           label,
-          labelX: midX,
-          labelY: (origin.y + target.y) / 2,
+          labelX: gutterLeft,
+          labelY: (start.y + end.y) / 2,
         };
       };
 
       const paths = [];
       const ifPath = buildPath(
         ".condicion-node.is-if-target",
-        "#2e7d32",
+        "#16a34a",
         "SÍ",
         "right",
       );
       const elsePath = buildPath(
         ".condicion-node.is-else-target",
-        "#c62828",
+        "#dc2626",
         "NO",
         "left",
       );
@@ -1391,7 +1418,7 @@ const calculateConnections = () => {
       const byTareaId = new Map(
         pts.filter((p) => p.tareaId).map((p) => [p.tareaId, p]),
       );
-      const newPaths = [];
+      const rawEdges = [];
 
       // 1. Secuenciales (omitir rombos con IF/ELSE configurado)
       for (let i = 0; i < pts.length - 1; i++) {
@@ -1400,12 +1427,7 @@ const calculateConnections = () => {
         const end = pts[i + 1];
         const returnTarget = getReturnTarget(start.rowText);
         if (!returnTarget || returnTarget === end.nro) {
-          newPaths.push(
-            buildOrthogonalPath(start, end, {
-              type: "sequential",
-              isEditor: false,
-            }),
-          );
+          rawEdges.push({ start, end, type: "sequential" });
         }
       }
 
@@ -1421,21 +1443,27 @@ const calculateConnections = () => {
           ? byTareaId.get(Number(cond.id_tarea_siguiente_else))
           : null;
 
+        const { ifSide, elseSide } = resolveDecisionExitSides(
+          start,
+          ifDest,
+          elseDest,
+        );
+
         if (ifDest) {
-          newPaths.push(
-            buildOrthogonalPath(start, ifDest, {
-              type: "if",
-              isEditor: false,
-            }),
-          );
+          rawEdges.push({
+            start,
+            end: ifDest,
+            type: "if",
+            exitSide: ifSide,
+          });
         }
         if (elseDest) {
-          newPaths.push(
-            buildOrthogonalPath(start, elseDest, {
-              type: "else",
-              isEditor: false,
-            }),
-          );
+          rawEdges.push({
+            start,
+            end: elseDest,
+            type: "else",
+            exitSide: elseSide,
+          });
         }
       });
 
@@ -1446,17 +1474,14 @@ const calculateConnections = () => {
         if (targetNro && targetNro !== start.nro) {
           const dest = pts.find((p) => p.nro === targetNro);
           if (dest) {
-            newPaths.push(
-              buildOrthogonalPath(start, dest, {
-                type: "return",
-                isEditor: false,
-              }),
-            );
+            rawEdges.push({ start, end: dest, type: "return" });
           }
         }
       });
 
-      connectionPaths.value = newPaths;
+      connectionPaths.value = buildFlowConnections(rawEdges, {
+        isEditor: false,
+      });
     });
   });
 };
@@ -1537,7 +1562,7 @@ const calculateEditorConnections = () => {
       const byTareaId = new Map(
         pts.filter((p) => p.tareaId).map((p) => [p.tareaId, p]),
       );
-      const newPaths = [];
+      const rawEdges = [];
 
       // Secuenciales — omitir rombos con IF/ELSE configurado
       for (let i = 0; i < pts.length - 1; i++) {
@@ -1546,12 +1571,7 @@ const calculateEditorConnections = () => {
         const end = pts[i + 1];
         const returnTarget = getReturnTarget(start.rowText);
         if (!returnTarget || returnTarget === end.nro) {
-          newPaths.push(
-            buildOrthogonalPath(start, end, {
-              type: "sequential",
-              isEditor: true,
-            }),
-          );
+          rawEdges.push({ start, end, type: "sequential" });
         }
       }
 
@@ -1567,21 +1587,27 @@ const calculateEditorConnections = () => {
           ? byTareaId.get(Number(cond.id_tarea_siguiente_else))
           : null;
 
+        const { ifSide, elseSide } = resolveDecisionExitSides(
+          start,
+          ifDest,
+          elseDest,
+        );
+
         if (ifDest) {
-          newPaths.push(
-            buildOrthogonalPath(start, ifDest, {
-              type: "if",
-              isEditor: true,
-            }),
-          );
+          rawEdges.push({
+            start,
+            end: ifDest,
+            type: "if",
+            exitSide: ifSide,
+          });
         }
         if (elseDest) {
-          newPaths.push(
-            buildOrthogonalPath(start, elseDest, {
-              type: "else",
-              isEditor: true,
-            }),
-          );
+          rawEdges.push({
+            start,
+            end: elseDest,
+            type: "else",
+            exitSide: elseSide,
+          });
         }
       });
 
@@ -1592,17 +1618,14 @@ const calculateEditorConnections = () => {
         if (targetNro && targetNro !== start.nro) {
           const dest = pts.find((p) => p.nro === targetNro);
           if (dest) {
-            newPaths.push(
-              buildOrthogonalPath(start, dest, {
-                type: "return",
-                isEditor: true,
-              }),
-            );
+            rawEdges.push({ start, end: dest, type: "return" });
           }
         }
       });
 
-      editorConnectionPaths.value = newPaths;
+      editorConnectionPaths.value = buildFlowConnections(rawEdges, {
+        isEditor: true,
+      });
     });
   });
 };
@@ -1955,47 +1978,45 @@ watch(
                   :style="{ backgroundColor: getActionVisuals(row.accionId).colorHex }"
                 >
                   <div class="cell-flow-text-wrapper">
-                    <textarea
-                      v-model="row.texto_figura"
-                      class="cell-flow-textarea"
-                      placeholder="Escribir..."
-                      rows="2"
-                      @click.stop
-                    ></textarea>
+                    <div class="cell-flow-text-grid">
+                      <span class="cell-flow-text-mirror" aria-hidden="true">{{ (row.texto_figura || 'Escribir...') + ' ' }}</span>
+                      <textarea
+                        v-model="row.texto_figura"
+                        class="cell-flow-textarea"
+                        placeholder="Escribir..."
+                        rows="1"
+                        @click.stop
+                      ></textarea>
+                    </div>
                   </div>
                 </div>
-
-                <!-- Botón visible solo en rombos: abre el popup de rutas IF/ELSE -->
-                <v-tooltip
-                  v-if="getActionVisuals(row.accionId).codigoFigura === 'rombo'"
-                  text="Configurar rutas IF / ELSE"
-                  location="top"
-                >
-                  <template #activator="{ props: tipProps }">
-                    <v-btn
-                      v-bind="tipProps"
-                      class="condicion-open-btn"
-                      size="x-small"
-                      :color="hasCondicionConfigured(row) ? 'success' : 'orange-darken-2'"
-                      variant="flat"
-                      icon="mdi-source-branch"
-                      @click.stop="openCondicionPanel(row)"
-                    ></v-btn>
-                  </template>
-                </v-tooltip>
-
-                <v-chip
-                  v-if="hasCondicionConfigured(row)"
-                  class="condicion-cell-badge"
-                  size="x-small"
-                  color="success"
-                  variant="flat"
-                >
-                  IF
-                </v-chip>
               </div>
+
+              <!-- Botón compacto en esquina libre de la celda solo para rombos -->
+              <v-tooltip
+                v-if="
+                  shouldShowFlowNode(row, cargo, cargoIdx) &&
+                  getActionVisuals(row.accionId).codigoFigura === 'rombo'
+                "
+                text="Configurar rutas IF / ELSE"
+                location="top"
+              >
+                <template #activator="{ props: tipProps }">
+                  <button
+                    type="button"
+                    v-bind="tipProps"
+                    class="condicion-open-btn"
+                    :class="hasCondicionConfigured(row) ? 'is-configured' : 'is-pending'"
+                    @click.stop="openCondicionPanel(row)"
+                  >
+                    <v-icon size="12">mdi-source-branch</v-icon>
+                    <span>{{ hasCondicionConfigured(row) ? 'IF' : 'IF/ELSE' }}</span>
+                  </button>
+                </template>
+              </v-tooltip>
+
               <div
-                v-else
+                v-if="!shouldShowFlowNode(row, cargo, cargoIdx)"
                 class="empty-lane-placeholder"
               >
                 <v-icon size="16" class="empty-lane-icon">mdi-plus-circle-outline</v-icon>
@@ -2087,7 +2108,7 @@ watch(
             markerUnits="userSpaceOnUse"
             orient="auto"
           >
-            <path d="M2 2 L11 6 L2 10 Z" fill="#ef4444" />
+            <path d="M2 2 L11 6 L2 10 Z" fill="#d97706" />
           </marker>
           <marker
             id="editor-arrow-if"
@@ -2116,10 +2137,13 @@ watch(
         </defs>
         <path
           v-for="(path, i) in editorConnectionPaths"
-          :key="i"
+          :key="'ep-' + i"
           :d="path.path"
           :stroke="path.color"
+          :stroke-dasharray="path.dashed ? '6 4' : undefined"
           stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
           fill="none"
           :marker-end="
             path.markerEnd ||
@@ -2128,6 +2152,34 @@ watch(
               : 'url(#editor-arrow)')
           "
         />
+        <g
+          v-for="(path, i) in editorConnectionPaths"
+          :key="'el-' + i"
+        >
+          <template v-if="path.label && path.labelX != null && path.labelY != null">
+            <rect
+              :x="path.labelX - (path.label.length > 3 ? 22 : 13)"
+              :y="path.labelY - 9"
+              :width="path.label.length > 3 ? 44 : 26"
+              height="16"
+              rx="8"
+              :fill="path.color"
+              stroke="#ffffff"
+              stroke-width="1.5"
+            />
+            <text
+              :x="path.labelX"
+              :y="path.labelY + 2.5"
+              fill="#ffffff"
+              font-size="9"
+              font-weight="800"
+              text-anchor="middle"
+              font-family="system-ui, -apple-system, sans-serif"
+            >
+              {{ path.label }}
+            </text>
+          </template>
+        </g>
       </svg>
       </div>
     </div>
@@ -2366,7 +2418,7 @@ watch(
     </v-dialog>
 
     <!-- MODAL CONDICIÓN IF/ELSE (Rombo) — popup visual (HOMOLOGADO MOF) -->
-    <v-dialog v-model="showCondicionPanel" max-width="960" scrollable>
+    <v-dialog v-model="showCondicionPanel" max-width="1020" scrollable>
       <v-card class="rounded-xl overflow-hidden">
         <v-card-title class="text-h6 font-weight-bold d-flex align-center justify-space-between">
           <div class="d-flex align-center">
@@ -2382,7 +2434,7 @@ watch(
         <v-card-text class="pa-0" :class="{ 'opacity-50': isLoadingCondicion }">
           <div class="condicion-dialog-grid">
             <!-- Panel izquierdo: expresión / tipo -->
-            <div class="condicion-panel-left pa-4">
+            <div class="condicion-panel-left pa-6">
               <v-select
                 v-model="condicionForm.tipo_condicion"
                 :items="tipoCondicionOptions"
@@ -2391,7 +2443,7 @@ watch(
                 label="Tipo de condición"
                 variant="outlined"
                 density="compact"
-                class="mb-3"
+                class="mb-5"
                 hide-details
               ></v-select>
               <v-textarea
@@ -2401,7 +2453,7 @@ watch(
                 variant="outlined"
                 density="compact"
                 rows="3"
-                class="mb-3"
+                class="mb-5"
                 hide-details
               ></v-textarea>
               <v-text-field
@@ -2410,11 +2462,11 @@ watch(
                 type="number"
                 variant="outlined"
                 density="compact"
-                class="mb-4"
+                class="mb-6"
                 hide-details
               ></v-text-field>
 
-              <div class="text-caption font-weight-bold text-medium-emphasis mb-2">
+              <div class="text-caption font-weight-bold text-medium-emphasis mb-4">
                 Destinos (cualquier paso)
               </div>
               <v-select
@@ -2425,7 +2477,7 @@ watch(
                 label="IF (SÍ) → figura destino"
                 variant="outlined"
                 density="compact"
-                class="mb-2"
+                class="mb-4"
                 clearable
                 hide-details
                 prepend-inner-icon="mdi-check-circle"
@@ -2439,35 +2491,39 @@ watch(
                 label="ELSE (NO) → figura destino"
                 variant="outlined"
                 density="compact"
-                class="mb-3"
+                class="mb-4"
                 clearable
                 hide-details
                 prepend-inner-icon="mdi-close-circle"
                 @update:model-value="(v) => onSelectCondicionDestino('else', v)"
               ></v-select>
 
-              <div class="d-flex flex-column ga-2 mb-2">
+              <div class="d-flex flex-column ga-3 mb-4">
                 <v-chip
                   v-if="condicionForm.id_tarea_siguiente_if"
                   color="success"
                   variant="tonal"
+                  prepend-icon="mdi-check-circle"
                   closable
-                  class="align-self-start"
+                  class="align-self-start condicion-summary-chip"
                   @click:close="clearCondicionRoute('if')"
                 >
-                  <v-icon start size="16">mdi-check-circle</v-icon>
-                  IF: {{ getTareaLabelById(condicionForm.id_tarea_siguiente_if) }}
+                  <span class="condicion-summary-text">
+                    IF: {{ getTareaLabelById(condicionForm.id_tarea_siguiente_if) }}
+                  </span>
                 </v-chip>
                 <v-chip
                   v-if="condicionForm.id_tarea_siguiente_else"
                   color="error"
                   variant="tonal"
+                  prepend-icon="mdi-close-circle"
                   closable
-                  class="align-self-start"
+                  class="align-self-start condicion-summary-chip"
                   @click:close="clearCondicionRoute('else')"
                 >
-                  <v-icon start size="16">mdi-close-circle</v-icon>
-                  ELSE: {{ getTareaLabelById(condicionForm.id_tarea_siguiente_else) }}
+                  <span class="condicion-summary-text">
+                    ELSE: {{ getTareaLabelById(condicionForm.id_tarea_siguiente_else) }}
+                  </span>
                 </v-chip>
               </div>
 
@@ -2475,7 +2531,7 @@ watch(
                 type="info"
                 variant="tonal"
                 density="compact"
-                class="mt-2 text-caption"
+                class="mt-3 text-caption"
               >
                 Puedes apuntar IF/ELSE a <strong>cualquier</strong> figura del flujo:
                 anteriores (↑ −1, −2…), siguientes (+1, +2…) o saltos. Usa el select
@@ -2516,24 +2572,28 @@ watch(
                 <svg class="condicion-diagram-svg" aria-hidden="true">
                   <defs>
                     <marker
-                      id="arrow-if"
-                      markerWidth="8"
-                      markerHeight="8"
-                      refX="6"
-                      refY="3"
+                      id="cond-arrow-if"
+                      viewBox="0 0 12 12"
+                      markerWidth="9"
+                      markerHeight="9"
+                      markerUnits="userSpaceOnUse"
+                      refX="11"
+                      refY="6"
                       orient="auto"
                     >
-                      <path d="M0,0 L6,3 L0,6 Z" fill="#2e7d32" />
+                      <path d="M2 2 L11 6 L2 10 Z" fill="#16a34a" />
                     </marker>
                     <marker
-                      id="arrow-else"
-                      markerWidth="8"
-                      markerHeight="8"
-                      refX="6"
-                      refY="3"
+                      id="cond-arrow-else"
+                      viewBox="0 0 12 12"
+                      markerWidth="9"
+                      markerHeight="9"
+                      markerUnits="userSpaceOnUse"
+                      refX="11"
+                      refY="6"
                       orient="auto"
                     >
-                      <path d="M0,0 L6,3 L0,6 Z" fill="#c62828" />
+                      <path d="M2 2 L11 6 L2 10 Z" fill="#dc2626" />
                     </marker>
                   </defs>
                   <path
@@ -2542,22 +2602,37 @@ watch(
                     :d="p.path"
                     fill="none"
                     :stroke="p.color"
-                    stroke-width="2.5"
-                    :marker-end="p.color === '#2e7d32' ? 'url(#arrow-if)' : 'url(#arrow-else)'"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    :marker-end="p.color === '#16a34a' ? 'url(#cond-arrow-if)' : 'url(#cond-arrow-else)'"
                   />
-                  <text
+                  <g
                     v-for="(p, i) in condicionConnectionPaths"
                     :key="'clabel-' + i"
-                    :x="p.labelX"
-                    :y="p.labelY"
-                    :fill="p.color"
-                    font-size="11"
-                    font-weight="700"
-                    text-anchor="middle"
-                    dy="-4"
                   >
-                    {{ p.label }}
-                  </text>
+                    <rect
+                      :x="p.labelX - 14"
+                      :y="p.labelY - 9"
+                      width="28"
+                      height="18"
+                      rx="9"
+                      :fill="p.color"
+                      stroke="#ffffff"
+                      stroke-width="1.5"
+                    />
+                    <text
+                      :x="p.labelX"
+                      :y="p.labelY + 3.5"
+                      fill="#ffffff"
+                      font-size="10"
+                      font-weight="800"
+                      text-anchor="middle"
+                      font-family="system-ui, -apple-system, sans-serif"
+                    >
+                      {{ p.label }}
+                    </text>
+                  </g>
                 </svg>
 
                 <div
@@ -2565,10 +2640,6 @@ watch(
                   :key="node.tareaId || `row-${node.nro}`"
                   class="condicion-node-row"
                 >
-                  <div class="condicion-node-nro text-caption font-weight-bold">
-                    {{ node.nro }}
-                  </div>
-
                   <div
                     class="cell-flow-node-wrap condicion-node"
                     :class="{
@@ -2581,6 +2652,10 @@ watch(
                     :data-tarea-id="node.tareaId"
                     @click="node.isSelectable && assignCondicionNode(node.tareaId)"
                   >
+                    <div class="condicion-node-nro text-caption font-weight-bold">
+                      {{ node.nro }}
+                    </div>
+
                     <div
                       class="cell-flow-node"
                       :class="node.codigoFigura"
@@ -2838,7 +2913,7 @@ watch(
                     markerUnits="userSpaceOnUse"
                     orient="auto"
                   >
-                    <path d="M2 2 L11 6 L2 10 Z" fill="#ef4444" />
+                    <path d="M2 2 L11 6 L2 10 Z" fill="#d97706" />
                   </marker>
                   <marker
                     id="arrow-if"
@@ -2867,16 +2942,47 @@ watch(
                 </defs>
                 <path
                   v-for="(path, i) in connectionPaths"
-                  :key="i"
+                  :key="'pp-' + i"
                   :d="path.path"
                   :stroke="path.color"
+                  :stroke-dasharray="path.dashed ? '6 4' : undefined"
                   stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
                   fill="none"
                   :marker-end="
                     path.markerEnd ||
                     (path.isReturn ? 'url(#arrow-return)' : 'url(#arrow)')
                   "
                 />
+                <g
+                  v-for="(path, i) in connectionPaths"
+                  :key="'pl-' + i"
+                >
+                  <template v-if="path.label && path.labelX != null && path.labelY != null">
+                    <rect
+                      :x="path.labelX - (path.label.length > 3 ? 22 : 13)"
+                      :y="path.labelY - 9"
+                      :width="path.label.length > 3 ? 44 : 26"
+                      height="16"
+                      rx="8"
+                      :fill="path.color"
+                      stroke="#ffffff"
+                      stroke-width="1.5"
+                    />
+                    <text
+                      :x="path.labelX"
+                      :y="path.labelY + 2.5"
+                      fill="#ffffff"
+                      font-size="9"
+                      font-weight="800"
+                      text-anchor="middle"
+                      font-family="system-ui, -apple-system, sans-serif"
+                    >
+                      {{ path.label }}
+                    </text>
+                  </template>
+                </g>
               </svg>
             </div>
           </div>
@@ -3010,7 +3116,10 @@ watch(
   transition: background 0.2s;
   border-left: 1px dashed #cbd5e1 !important;
   border-right: 1px dashed #cbd5e1 !important;
-  min-width: 150px;
+  min-width: 175px;
+  padding: 20px 14px !important;
+  position: relative;
+  vertical-align: middle;
 }
 .diagram-cell:hover {
   background: #f5f3ff;
@@ -3022,10 +3131,11 @@ watch(
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 48px;
-  opacity: 0.25;
-  transition: all 0.2s ease-in-out;
+  min-height: 64px;
+  opacity: 0;
+  transition: opacity 0.18s ease-in-out, background 0.18s ease-in-out;
   padding: 4px;
+  border-radius: 6px;
 }
 .diagram-cell:hover .empty-lane-placeholder {
   opacity: 0.9;
@@ -3108,88 +3218,88 @@ watch(
 
 /* ESTILOS DE PREVISUALIZACIÓN */
 .preview-node {
-  min-width: 140px;
-  min-height: 50px;
+  min-width: 148px;
+  min-height: 56px;
   color: white;
   transition: all 0.3s ease;
-  box-shadow: 0 4px 10px -2px rgb(15 23 42 / 0.2);
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.18));
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  border-radius: 6px;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  padding: 8px 12px !important;
+  box-sizing: border-box;
 }
 
 .preview-text {
-  font-size: 0.65rem;
-  line-height: 1.1;
-  max-width: 80%;
-  word-break: break-word;
+  font-size: 0.7rem;
+  line-height: 1.2;
+  max-width: 92%;
+  overflow-wrap: break-word;
+  word-break: normal;
   color: white;
+  text-align: center;
 }
 
-/* Formas Geométricas */
-.rectangulo {
-  border-radius: 6px;
-  border: 2px solid rgba(255, 255, 255, 0.2);
+/* Formas Geométricas (Previsualización) */
+.preview-node.rectangulo {
+  border-radius: 8px;
+  width: 148px !important;
+  min-height: 58px !important;
 }
 
-.circulo {
+.preview-node.circulo {
   border-radius: 50% !important;
-  width: 80px !important;
-  height: 80px !important;
-  min-width: 80px !important;
-  min-height: 80px !important;
-  border: 2px solid rgba(255, 255, 255, 0.2);
+  width: 88px !important;
+  height: 88px !important;
+  min-width: 88px !important;
+  min-height: 88px !important;
+  padding: 10px !important;
 }
 
-.rombo {
-  transform: rotate(45deg);
-  width: 80px !important;
-  height: 80px !important;
-  min-width: 80px !important;
-  min-height: 80px !important;
+.preview-node.rombo {
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  width: 164px !important;
+  height: 104px !important;
+  min-width: 164px !important;
+  min-height: 104px !important;
   border-radius: 0 !important;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-}
-.rombo .preview-text {
-  transform: rotate(-45deg);
+  padding: 18px 28px !important;
 }
 
-.elipse {
+.preview-node.elipse {
   border-radius: 9999px !important;
-  min-width: 140px;
-  min-height: 50px;
-  border: 2px solid rgba(255, 255, 255, 0.2);
+  width: 148px !important;
+  min-height: 56px !important;
 }
 
-.paralelogramo {
-  transform: skewX(-20deg);
+.preview-node.paralelogramo {
+  clip-path: polygon(12% 0%, 100% 0%, 88% 100%, 0% 100%);
+  width: 162px !important;
+  min-height: 64px !important;
   border-radius: 0 !important;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-}
-.paralelogramo .preview-text {
-  transform: skewX(20deg);
+  padding: 10px 24px !important;
 }
 
-.triangulo {
+.preview-node.triangulo {
   clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
-  width: 90px !important;
-  height: 80px !important;
-  min-width: 90px !important;
-  min-height: 80px !important;
+  width: 138px !important;
+  height: 98px !important;
+  min-width: 138px !important;
+  min-height: 98px !important;
   border-radius: 0 !important;
-  padding-top: 25px !important; /* Ajustar texto abajo */
+  padding: 36px 20px 8px !important;
 }
 
-.hexagono {
-  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-  width: 110px !important;
-  height: 70px !important;
-  min-width: 110px !important;
-  min-height: 70px !important;
+.preview-node.hexagono {
+  clip-path: polygon(16% 0%, 84% 0%, 100% 50%, 84% 100%, 16% 100%, 0% 50%);
+  width: 152px !important;
+  height: 76px !important;
+  min-width: 152px !important;
+  min-height: 76px !important;
   border-radius: 0 !important;
+  padding: 10px 24px !important;
 }
 
 /* Conectores de flujo */
@@ -3216,29 +3326,27 @@ watch(
 
 /* Estilos de figuras en la celda de la matriz */
 .cell-flow-node {
-  margin: 8px auto;
+  margin: 0 auto;
   color: white;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  transition: all 0.2s ease;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+  transition: transform 0.2s ease;
   box-sizing: border-box;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
 }
 
 .cell-flow-node.rectangulo {
-  border-radius: 4px !important;
-  width: 85px !important;
-  height: 48px !important;
-  min-width: 85px !important;
-  min-height: 48px !important;
+  border-radius: 6px !important;
+  width: 118px !important;
+  height: 56px !important;
+  min-width: 118px !important;
+  min-height: 56px !important;
 }
 
 .cell-flow-node.rectangulo .cell-flow-text-wrapper {
-  width: 75px;
-  height: 40px;
+  width: 102px;
+  height: 46px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3246,32 +3354,31 @@ watch(
 
 .cell-flow-node.circulo {
   border-radius: 50% !important;
-  width: 65px !important;
-  height: 65px !important;
-  min-width: 65px !important;
-  min-height: 65px !important;
+  width: 78px !important;
+  height: 78px !important;
+  min-width: 78px !important;
+  min-height: 78px !important;
 }
 
 .cell-flow-node.circulo .cell-flow-text-wrapper {
-  width: 50px;
-  height: 50px;
+  width: 62px;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .cell-flow-node.rombo {
-  transform: rotate(45deg);
-  width: 65px !important;
-  height: 65px !important;
-  min-width: 65px !important;
-  min-height: 65px !important;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  width: 134px !important;
+  height: 88px !important;
+  min-width: 134px !important;
+  min-height: 88px !important;
   border-radius: 0 !important;
 }
 
 .cell-flow-node.rombo .cell-flow-text-wrapper {
-  transform: rotate(-45deg);
-  width: 50px;
+  width: 82px;
   height: 50px;
   display: flex;
   align-items: center;
@@ -3280,31 +3387,30 @@ watch(
 
 .cell-flow-node.elipse {
   border-radius: 9999px !important;
-  width: 85px !important;
-  height: 48px !important;
-  min-width: 85px !important;
-  min-height: 48px !important;
+  width: 122px !important;
+  height: 56px !important;
+  min-width: 122px !important;
+  min-height: 56px !important;
 }
 .cell-flow-node.elipse .cell-flow-text-wrapper {
-  width: 75px;
-  height: 40px;
+  width: 98px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .cell-flow-node.paralelogramo {
-  transform: skewX(-20deg);
-  width: 85px !important;
-  height: 48px !important;
-  min-width: 85px !important;
-  min-height: 48px !important;
+  clip-path: polygon(12% 0%, 100% 0%, 88% 100%, 0% 100%);
+  width: 132px !important;
+  height: 60px !important;
+  min-width: 132px !important;
+  min-height: 60px !important;
   border-radius: 0 !important;
 }
 .cell-flow-node.paralelogramo .cell-flow-text-wrapper {
-  transform: skewX(20deg);
-  width: 75px;
-  height: 40px;
+  width: 96px;
+  height: 48px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3312,32 +3418,63 @@ watch(
 
 .cell-flow-node.triangulo {
   clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
-  width: 75px !important;
-  height: 65px !important;
-  min-width: 75px !important;
-  min-height: 65px !important;
+  width: 124px !important;
+  height: 88px !important;
+  min-width: 124px !important;
+  min-height: 88px !important;
   border-radius: 0 !important;
 }
 .cell-flow-node.triangulo .cell-flow-text-wrapper {
-  padding-top: 15px;
-  width: 60px;
-  height: 40px;
-}
-
-.cell-flow-node.hexagono {
-  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-  width: 85px !important;
-  height: 52px !important;
-  min-width: 85px !important;
-  min-height: 52px !important;
-  border-radius: 0 !important;
-}
-.cell-flow-node.hexagono .cell-flow-text-wrapper {
-  width: 65px;
-  height: 40px;
+  padding-top: 30px;
+  width: 82px;
+  height: 82px;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
+}
+
+.cell-flow-node.hexagono {
+  clip-path: polygon(16% 0%, 84% 0%, 100% 50%, 84% 100%, 16% 100%, 0% 50%);
+  width: 128px !important;
+  height: 64px !important;
+  min-width: 128px !important;
+  min-height: 64px !important;
+  border-radius: 0 !important;
+}
+.cell-flow-node.hexagono .cell-flow-text-wrapper {
+  width: 88px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cell-flow-text-grid {
+  display: grid;
+  width: 100%;
+  max-height: 100%;
+  align-items: center;
+}
+
+.cell-flow-text-mirror,
+.cell-flow-textarea {
+  grid-area: 1 / 1;
+  font-size: 0.6rem;
+  line-height: 1.15;
+  font-weight: 700;
+  text-align: center;
+  padding: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.cell-flow-text-mirror {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .cell-flow-textarea {
@@ -3345,21 +3482,14 @@ watch(
   height: 100%;
   border: none;
   outline: none;
-  font-size: 0.52rem;
-  color: white;
-  text-align: center;
+  color: #ffffff;
   background: transparent;
-  font-weight: bold;
   resize: none;
   overflow: hidden;
-  line-height: 1.1;
-  padding: 4px 2px;
-  box-sizing: border-box;
-  font-family: inherit;
 }
 
 .cell-flow-textarea::placeholder {
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.72);
   font-weight: normal;
 }
 
@@ -3438,8 +3568,9 @@ watch(
 .preview-lane-cell {
   background: #ffffff;
   vertical-align: middle;
-  min-width: 125px;
-  height: 90px;
+  min-width: 185px;
+  height: 124px;
+  padding: 24px 16px !important;
 }
 
 .preview-lane-cell:empty {
@@ -3453,9 +3584,9 @@ watch(
 /* --- Popup visual condición IF/ELSE --- */
 .condicion-dialog-grid {
   display: grid;
-  grid-template-columns: minmax(260px, 38%) 1fr;
-  min-height: 420px;
-  max-height: 70vh;
+  grid-template-columns: minmax(320px, 41%) 1fr;
+  min-height: 460px;
+  max-height: 74vh;
 }
 
 .condicion-panel-left {
@@ -3470,15 +3601,33 @@ watch(
   background: #f8fafc;
 }
 
+.condicion-summary-chip {
+  max-width: 100%;
+}
+
+.condicion-summary-chip :deep(.v-chip__content) {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.condicion-summary-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .condicion-diagram {
   position: relative;
   flex: 1;
   overflow: auto;
   min-height: 320px;
-  padding: 16px 56px 24px;
+  padding: 24px 80px 32px;
   background: #fff;
   border: 1px dashed #cbd5e1;
   border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 .condicion-diagram-svg {
@@ -3486,7 +3635,7 @@ watch(
   top: 0;
   left: 0;
   pointer-events: none;
-  z-index: 1;
+  z-index: 4;
   overflow: visible;
 }
 
@@ -3495,45 +3644,59 @@ watch(
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 16px;
-  min-height: 96px;
-  padding: 12px 0;
-  margin-bottom: 8px;
+  justify-content: center;
+  width: 100%;
+  padding: 6px 0;
+  margin-bottom: 14px;
 }
 
 .condicion-node-nro {
-  width: 28px;
-  height: 28px;
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  background: #64748b;
+  background: #475569;
   color: #fff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  font-size: 0.7rem !important;
 }
 
-/* Wrap axis-aligned (misma base que la matriz); estados van aquí, no en el rombo rotado */
+/* Wrap centrado con ancho uniforme para mantener carriles laterales simétricos y libres */
 .condicion-node.cell-flow-node-wrap {
   cursor: default;
-  min-width: 96px;
-  min-height: 96px;
-  padding: 8px;
+  width: 162px;
+  min-width: 162px;
+  min-height: 104px;
+  padding: 10px 12px;
   margin: 0;
-  border-radius: 10px;
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  filter: none;
   box-sizing: border-box;
+  transition: box-shadow 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .condicion-node .cell-flow-node {
   margin: 0;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.16));
 }
 
 .condicion-node-label {
-  font-size: 0.55rem;
-  line-height: 1.1;
+  font-size: 0.6rem;
+  line-height: 1.15;
   color: #fff;
   text-align: center;
-  word-break: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
   max-width: 100%;
   overflow: hidden;
   display: -webkit-box;
@@ -3546,8 +3709,9 @@ watch(
 }
 
 .condicion-node.is-selectable:hover {
-  background: rgba(99, 102, 241, 0.08);
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.35);
+  background: rgba(99, 102, 241, 0.06);
+  border-color: rgba(99, 102, 241, 0.5);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
 }
 
 .condicion-node.is-unsaved {
@@ -3556,30 +3720,34 @@ watch(
 }
 
 .condicion-node.is-origin {
-  box-shadow: 0 0 0 3px #ea580c, 0 4px 12px rgba(234, 88, 12, 0.28);
-  background: rgba(234, 88, 12, 0.06);
+  border-color: #ea580c;
+  box-shadow: 0 0 0 2.5px rgba(234, 88, 12, 0.35), 0 4px 12px rgba(234, 88, 12, 0.18);
+  background: rgba(234, 88, 12, 0.05);
 }
 
 .condicion-node.is-if-target {
-  box-shadow: 0 0 0 3px #2e7d32, 0 4px 12px rgba(46, 125, 50, 0.28);
-  background: rgba(46, 125, 50, 0.06);
+  border-color: #16a34a;
+  box-shadow: 0 0 0 2.5px rgba(22, 163, 74, 0.35), 0 4px 12px rgba(22, 163, 74, 0.18);
+  background: rgba(22, 163, 74, 0.05);
 }
 
 .condicion-node.is-else-target {
-  box-shadow: 0 0 0 3px #c62828, 0 4px 12px rgba(198, 40, 40, 0.28);
-  background: rgba(198, 40, 40, 0.06);
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2.5px rgba(220, 38, 38, 0.35), 0 4px 12px rgba(220, 38, 38, 0.18);
+  background: rgba(220, 38, 38, 0.05);
 }
 
 .condicion-node-badge {
   position: absolute;
-  top: -4px;
-  right: -4px;
+  top: -10px;
+  right: -8px;
   z-index: 3;
+  font-weight: 800 !important;
 }
 
 .condicion-node-rel {
   position: absolute;
-  bottom: -4px;
+  bottom: -10px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 3;
@@ -3591,26 +3759,43 @@ watch(
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 70px;
-  min-width: 70px;
+  min-height: 68px;
+  min-width: 84px;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.16));
 }
 
 .condicion-open-btn {
   position: absolute;
-  bottom: -10px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 6;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
+  top: 6px;
+  right: 6px;
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+  transition: transform 0.15s ease, filter 0.15s ease;
 }
 
-.condicion-cell-badge {
-  position: absolute;
-  top: -6px;
-  right: -10px;
-  z-index: 5;
-  font-weight: 800 !important;
-  pointer-events: none;
+.condicion-open-btn:hover {
+  transform: scale(1.06);
+  filter: brightness(1.05);
+}
+
+.condicion-open-btn.is-configured {
+  background: #16a34a;
+}
+
+.condicion-open-btn.is-pending {
+  background: #ea580c;
 }
 
 /* GESTOR DE CARRILES INSTITUCIONALES */
