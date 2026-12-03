@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { resolveHttpsOptions } from './common/https.util';
@@ -9,22 +10,32 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     httpsOptions: resolveHttpsOptions(),
   });
+  app.use(helmet());
   app.enableCors({ origin: resolveCorsOrigins() });
   app.useGlobalPipes(
     new ValidationPipe({
+      // Descarta del body todo campo que no esté declarado y decorado en el
+      // DTO: evita que el cliente asigne columnas internas (id_elaborador,
+      // version, PKs, deletedAt...) vía Object.assign / repo.create.
+      whitelist: true,
       transform: true,
       transformOptions: { enableImplicitConversion: true },
     }),
   );
 
-  const config = new DocumentBuilder()
-    .setTitle('MPP API')
-    .setDescription('The MPP API documentation')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api', app, document);
+  const swaggerEnabled =
+    process.env.NODE_ENV !== 'production' ||
+    process.env.SWAGGER_ENABLED === 'true';
+  if (swaggerEnabled) {
+    const config = new DocumentBuilder()
+      .setTitle('MPP API')
+      .setDescription('The MPP API documentation')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api', app, document);
+  }
 
   await app.listen(process.env.PORT ?? 3000);
 }

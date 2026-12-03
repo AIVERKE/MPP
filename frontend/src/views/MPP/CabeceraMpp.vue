@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, watch, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useMppCoreStore } from "@/stores/mpp_core";
+import { ESTADOS_VERSION } from "@/components/dashboard/estados";
 import { rules } from "@/utils/rules";
 import MatrizMpp from "./MatrizMpp.vue";
 import PieMpp from "./PieMpp.vue";
@@ -329,7 +330,7 @@ const selectedProcedimientoStatus = computed(() => {
 const selectedProcedimientoStatusColor = computed(() => {
   const st = selectedProcedimientoStatus.value;
   if (st === "Aprobado" || st === "Activo") return "success";
-  if (st === "En Revisión") return "info";
+  if (st === "En revisión") return "info";
   if (st === "Borrador") return "warning";
   return "grey";
 });
@@ -745,7 +746,7 @@ onUnmounted(() => {
                     <v-col cols="12" sm="6" class="pa-0 pl-sm-2">
                       <v-select
                         v-model="procedureHeader.estado_version"
-                        :items="['Borrador', 'En Revisión', 'Aprobado', 'Obsoleto']"
+                        :items="ESTADOS_VERSION"
                         label="Estado de Versión"
                         variant="outlined"
                         density="comfortable"

@@ -17,12 +17,18 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { AuditoriaService } from './auditoria.service';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AuditoriaCambiosResponseDto } from './dto/auditoria-cambios-response.dto';
 import { PaginatedAuditoriaResponseDto } from './dto/paginated-auditoria.dto';
 import { SeguridadService } from '../seguridad/seguridad.service';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { ROLES_MPP } from '../seguridad/roles.constants';
 
 @ApiTags('Auditoría de Cambios')
+// La auditoría interna es solo para Super admin (el historial de versiones
+// de un procedimiento se consulta vía GET /procesos/procedimientos/:id/versiones).
+@UseGuards(RolesGuard)
+@Roles(ROLES_MPP.SUPER_ADMIN)
 @Controller('versiones')
 export class VersionesController {
   constructor(
@@ -32,7 +38,6 @@ export class VersionesController {
 
   @Get()
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
   @ApiOperation({
     summary: 'Listar registros de auditoría',
     description:
@@ -113,7 +118,6 @@ export class VersionesController {
 
   @Get(':id')
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Obtener un registro de auditoría por ID' })
   @ApiParam({
     name: 'id',

@@ -8,7 +8,10 @@ import {
   ParseIntPipe,
   Res,
   StreamableFile,
+  UseGuards,
 } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { DenySoloConsultorGuard } from '../auth/guards/deny-solo-consultor.guard';
 import {
   ApiTags,
   ApiOperation,
@@ -71,6 +74,8 @@ export class MofController {
     return await this.mofService.fetchUnidades();
   }
 
+  @UseGuards(ThrottlerGuard, DenySoloConsultorGuard)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @Post('sync')
   @ApiOperation({
     summary:
@@ -117,6 +122,8 @@ export class MofController {
     return this.mofService.getStatus();
   }
 
+  @UseGuards(ThrottlerGuard, DenySoloConsultorGuard)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @Post('cargos/sync')
   @ApiOperation({
     summary: 'Sincroniza todos los cargos desde el MOF',

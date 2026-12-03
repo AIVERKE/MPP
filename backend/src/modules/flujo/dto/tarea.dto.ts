@@ -1,16 +1,19 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsInt, IsOptional, IsString } from 'class-validator';
 
 export class CreateTareaDto {
   @ApiProperty({
     description: 'ID de la actividad a la que pertenece',
     example: 1,
   })
+  @IsInt()
   id_actividad: number;
 
   @ApiProperty({
     description: 'ID de la acción que se realiza',
     example: 1,
   })
+  @IsInt()
   id_accion: number;
 
   @ApiProperty({
@@ -22,6 +25,7 @@ export class CreateTareaDto {
       ejemplo2: { value: 'Enviar notificación por correo' },
     },
   })
+  @IsString()
   descripcion: string;
 
   @ApiProperty({
@@ -33,6 +37,7 @@ export class CreateTareaDto {
       ejemplo2: { value: 'Enviar correo' },
     },
   })
+  @IsString()
   texto_figura: string;
 
   @ApiProperty({
@@ -40,6 +45,8 @@ export class CreateTareaDto {
     example: 1,
     required: false,
   })
+  @IsOptional()
+  @IsInt()
   orden?: number;
 }
 

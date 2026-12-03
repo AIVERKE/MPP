@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
 import { TIPOS_PROCESO } from '../../seguridad/roles.constants';
 
 export class CreateProcesoDto {
@@ -8,18 +9,23 @@ export class CreateProcesoDto {
     example: 'PROC-001',
     required: false,
   })
+  @IsOptional()
+  @IsString()
   codigo?: string;
 
   @ApiProperty({
     description: 'Nombre del proceso',
     example: 'Gestión de Talento Humano',
   })
+  @IsString()
   nombre: string;
 
   @ApiProperty({
     description: 'Descripción detallada del proceso',
     required: false,
   })
+  @IsOptional()
+  @IsString()
   descripcion?: string;
 
   @ApiPropertyOptional({
@@ -38,6 +44,10 @@ export class CreateProcesoDto {
     example: [1, 2],
     required: false,
   })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Type(() => Number)
   id_unidades?: number[];
 }
 

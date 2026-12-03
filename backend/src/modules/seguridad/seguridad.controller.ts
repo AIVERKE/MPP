@@ -20,7 +20,6 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { SeguridadService } from './seguridad.service';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import {
@@ -34,7 +33,7 @@ import { ROLES_MPP } from './roles.constants';
 
 @ApiTags('Seguridad')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(RolesGuard)
 @Roles(ROLES_MPP.SUPER_ADMIN)
 @Controller('seguridad')
 export class SeguridadController {
@@ -56,8 +55,7 @@ export class SeguridadController {
   @ApiResponse({ status: 401, description: 'No autenticado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos de Super admin.' })
   findAllUsuarios(@Query('incluirInactivos') incluirInactivos?: string) {
-    const include =
-      incluirInactivos === 'true' || incluirInactivos === '1';
+    const include = incluirInactivos === 'true' || incluirInactivos === '1';
     return this.seguridadService.findAllUsuarios(include);
   }
 

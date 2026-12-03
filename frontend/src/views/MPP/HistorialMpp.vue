@@ -1737,7 +1737,7 @@ const getProcedureStatus = (selectedId, versiones) => {
 const getProcedureStatusColor = (selectedId, versiones) => {
   const status = getProcedureStatus(selectedId, versiones);
   if (status === "Aprobado" || status === "Activo") return "success";
-  if (status === "En Revisión") return "info";
+  if (status === "En revisión") return "info";
   if (status === "Borrador") return "warning";
   return "grey";
 };

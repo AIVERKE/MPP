@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, computed, watch, nextTick } from "vue";
 import { useDisplay } from "vuetify";
 import { useMppCoreStore } from "@/stores/mpp_core";
+import { ESTADOS_VERSION } from "@/components/dashboard/estados";
 import { resolveActionVisuals } from "@/utils/actionVisuals";
 import {
   buildFlowConnections,
@@ -113,7 +114,7 @@ const procedimientoEstadoVersion = computed(() => {
 const estadoVersionColor = computed(() => {
   const st = procedimientoEstadoVersion.value;
   if (st === "Aprobado" || st === "Activo") return "success";
-  if (st === "En Revisión") return "info";
+  if (st === "En revisión") return "info";
   if (st === "Borrador") return "warning";
   return "grey";
 });
@@ -1731,7 +1732,7 @@ watch(
             <span class="text-caption font-weight-bold text-uppercase text-grey-darken-1">Estado:</span>
             <v-select
               :model-value="procedimientoEstadoVersion"
-              :items="['Borrador', 'En Revisión', 'Aprobado', 'Obsoleto']"
+              :items="ESTADOS_VERSION"
               density="compact"
               variant="outlined"
               hide-details

@@ -1,4 +1,5 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsBoolean, IsInt, IsOptional } from 'class-validator';
 
 export class CreateCargoProcesoDto {
   @ApiProperty({
@@ -9,6 +10,7 @@ export class CreateCargoProcesoDto {
       ejemplo2: { value: 10 },
     },
   })
+  @IsInt()
   id_cargo: number;
 
   @ApiProperty({
@@ -19,6 +21,7 @@ export class CreateCargoProcesoDto {
       ejemplo2: { value: 3 },
     },
   })
+  @IsInt()
   id_proceso: number;
 
   @ApiProperty({
@@ -26,6 +29,8 @@ export class CreateCargoProcesoDto {
     example: 1,
     required: false,
   })
+  @IsOptional()
+  @IsInt()
   id_unidad?: number;
 
   @ApiProperty({
@@ -37,6 +42,7 @@ export class CreateCargoProcesoDto {
     },
     default: false,
   })
+  @IsBoolean()
   es_responsable_principal: boolean;
 }
 

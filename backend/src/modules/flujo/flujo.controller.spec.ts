@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { SeguridadService } from '../seguridad/seguridad.service';
 import { FlujoController } from './flujo.controller';
 import { FlujoService } from './flujo.service';
 
@@ -35,13 +36,22 @@ const mockFlujoService = () => ({
   removeTarea: jest.fn(),
 });
 
+// Los guards (DenySoloConsultorGuard) dependen de SeguridadService.
+const mockSeguridadService = {
+  getNombresRoles: jest.fn(),
+  esSoloConsultor: jest.fn(),
+};
+
 describe('FlujoController', () => {
   let controller: FlujoController;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [FlujoController],
-      providers: [{ provide: FlujoService, useValue: mockFlujoService() }],
+      providers: [
+        { provide: SeguridadService, useValue: mockSeguridadService },
+        { provide: FlujoService, useValue: mockFlujoService() },
+      ],
     }).compile();
 
     controller = module.get<FlujoController>(FlujoController);

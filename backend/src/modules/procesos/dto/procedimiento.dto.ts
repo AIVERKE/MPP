@@ -1,4 +1,13 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { IsArray, IsIn, IsInt, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export const ESTADOS_VERSION = [
+  'Borrador',
+  'En revisión',
+  'Aprobado',
+  'Renovado',
+] as const;
 
 export class CreateProcedimientoDto {
   @ApiProperty({
@@ -9,6 +18,7 @@ export class CreateProcedimientoDto {
       ejemplo2: { value: 5 },
     },
   })
+  @IsInt()
   id_proceso!: number;
 
   @ApiProperty({
@@ -20,6 +30,8 @@ export class CreateProcedimientoDto {
     },
     required: false,
   })
+  @IsOptional()
+  @IsString()
   codigo?: string;
 
   @ApiProperty({
@@ -30,6 +42,7 @@ export class CreateProcedimientoDto {
       ejemplo2: { value: 'Backup de base de datos' },
     },
   })
+  @IsString()
   nombre!: string;
 
   @ApiProperty({
@@ -45,6 +58,8 @@ export class CreateProcedimientoDto {
     },
     required: false,
   })
+  @IsOptional()
+  @IsString()
   objetivos?: string;
 
   @ApiProperty({
@@ -56,6 +71,8 @@ export class CreateProcedimientoDto {
     },
     required: false,
   })
+  @IsOptional()
+  @IsString()
   alcance?: string;
 
   @ApiProperty({
@@ -67,6 +84,8 @@ export class CreateProcedimientoDto {
     },
     required: false,
   })
+  @IsOptional()
+  @IsString()
   periodicidad?: string;
 
   @ApiProperty({
@@ -78,6 +97,8 @@ export class CreateProcedimientoDto {
     },
     required: false,
   })
+  @IsOptional()
+  @IsString()
   estado?: string;
 
   @ApiProperty({
@@ -86,6 +107,10 @@ export class CreateProcedimientoDto {
     example: [1, 3],
     required: false,
   })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Type(() => Number)
   id_instalaciones?: number[];
 
   @ApiProperty({
@@ -94,6 +119,8 @@ export class CreateProcedimientoDto {
     enum: ['Borrador', 'En revisión', 'Aprobado', 'Renovado'],
     required: false,
   })
+  @IsOptional()
+  @IsIn(ESTADOS_VERSION)
   estado_version?: 'Borrador' | 'En revisión' | 'Aprobado' | 'Renovado';
 }
 
@@ -105,6 +132,8 @@ export class UpdateProcedimientoDto extends PartialType(
     example: 'Aprobado tras revisión de calidad',
     required: false,
   })
+  @IsOptional()
+  @IsString()
   motivo_cambio?: string;
 }
 

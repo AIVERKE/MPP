@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env (ver .env.example)}
       POSTGRES_DB: mpp_db
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -29,10 +29,15 @@ services:
       DB_HOST: db
       DB_PORT: 5432
       DB_USERNAME: postgres
-      DB_PASSWORD: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env (ver .env.example)}
       DB_DATABASE: mpp_db
-      JWT_SECRET: super_secret_key_random_string
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET en .env (ver .env.example)}
       JWT_EXPIRES_IN: 1d
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      MOF_API_URL: ${MOF_API_URL:-}
+      MOF_SERVICE_TOKEN: ${MOF_SERVICE_TOKEN:-}
+      MOF_TLS_REJECT_UNAUTHORIZED: ${MOF_TLS_REJECT_UNAUTHORIZED:-true}
     ports:
       - "3000:3000"
 

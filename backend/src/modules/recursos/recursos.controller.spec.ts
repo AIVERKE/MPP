@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { SeguridadService } from '../seguridad/seguridad.service';
 import { RecursosController } from './recursos.controller';
 import { RecursosService } from './recursos.service';
 
@@ -35,6 +36,12 @@ const mockRecursosService = () => ({
   removeDocumentoReferencia: jest.fn(),
 });
 
+// Los guards (DenySoloConsultorGuard) dependen de SeguridadService.
+const mockSeguridadService = {
+  getNombresRoles: jest.fn(),
+  esSoloConsultor: jest.fn(),
+};
+
 describe('RecursosController', () => {
   let controller: RecursosController;
 
@@ -42,6 +49,7 @@ describe('RecursosController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [RecursosController],
       providers: [
+        { provide: SeguridadService, useValue: mockSeguridadService },
         { provide: RecursosService, useValue: mockRecursosService() },
       ],
     }).compile();

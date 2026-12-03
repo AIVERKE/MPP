@@ -48,9 +48,7 @@ export class SeguridadService {
     const uniqueIds = [...new Set(roleIds)];
     const roles = await this.rolRepository.findBy({ id_rol: In(uniqueIds) });
     if (roles.length !== uniqueIds.length) {
-      throw new BadRequestException(
-        'Uno o más roles indicados no existen',
-      );
+      throw new BadRequestException('Uno o más roles indicados no existen');
     }
     return roles;
   }
@@ -125,12 +123,7 @@ export class SeguridadService {
 
   private usuarioRelations() {
     return {
-      relations: [
-        'roles',
-        'alcances',
-        'alcances.rol',
-        'alcances.unidad',
-      ],
+      relations: ['roles', 'alcances', 'alcances.rol', 'alcances.unidad'],
     };
   }
 
@@ -209,19 +202,23 @@ export class SeguridadService {
     return roleNames.includes(ROLES_MPP.SUPER_ADMIN);
   }
 
-  /** Solo Consultor (sin roles de escritura/validación/admin). */
-  esSoloConsultor(roleNames: string[]): boolean {
-    if (roleNames.length === 0) return false;
+  /** Tiene al menos un rol que permite escribir, validar o administrar. */
+  tieneRolEscritura(roleNames: string[]): boolean {
     const operativosEscritura = new Set<string>([
       ROLES_MPP.ELABORADOR,
       ROLES_MPP.VALIDADOR_PLANIFICACION,
       ROLES_MPP.VALIDADOR_TECNICO,
       ROLES_MPP.SUPER_ADMIN,
     ]);
-    return (
-      roleNames.includes(ROLES_MPP.CONSULTOR) &&
-      !roleNames.some((r) => operativosEscritura.has(r))
-    );
+    return roleNames.some((r) => operativosEscritura.has(r));
+  }
+
+  /**
+   * Usuario de solo lectura: Consultor puro o sin ningún rol de escritura
+   * (incluye usuarios sin roles). Se deniega por defecto.
+   */
+  esSoloConsultor(roleNames: string[]): boolean {
+    return !this.tieneRolEscritura(roleNames);
   }
 
   async assertNoSoloConsultor(idUsuario?: number): Promise<void> {

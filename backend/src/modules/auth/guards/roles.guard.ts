@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../decorators/roles.decorator';
+import type { Request } from 'express';
 import { SeguridadService } from '../../seguridad/seguridad.service';
+import type { AuthUser } from '../strategies/jwt.strategy';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -26,11 +28,24 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { user?: Partial<AuthUser> }>();
     const authUser = request.user;
 
     if (!authUser?.userId && !authUser?.username) {
       throw new UnauthorizedException('Usuario no autenticado');
+    }
+
+    // JwtStrategy ya cargó los roles desde la BD.
+    const roles = authUser.roles;
+    if (Array.isArray(roles)) {
+      if (!requiredRoles.some((role) => roles.includes(role))) {
+        throw new ForbiddenException(
+          'No tiene permisos suficientes para esta operación',
+        );
+      }
+      return true;
     }
 
     let usuario = null;
@@ -50,9 +65,7 @@ export class RolesGuard implements CanActivate {
     }
 
     const userRoleNames = (usuario.roles || []).map((r) => r.nombre);
-    const hasRole = requiredRoles.some((role) =>
-      userRoleNames.includes(role),
-    );
+    const hasRole = requiredRoles.some((role) => userRoleNames.includes(role));
 
     if (!hasRole) {
       throw new ForbiddenException(

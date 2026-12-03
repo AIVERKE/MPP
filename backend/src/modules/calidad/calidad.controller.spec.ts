@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { SeguridadService } from '../seguridad/seguridad.service';
 import { CalidadController } from './calidad.controller';
 import { CalidadService } from './calidad.service';
 
@@ -15,13 +16,22 @@ const mockCalidadService = () => ({
   removeIndicador: jest.fn(),
 });
 
+// Los guards (DenySoloConsultorGuard) dependen de SeguridadService.
+const mockSeguridadService = {
+  getNombresRoles: jest.fn(),
+  esSoloConsultor: jest.fn(),
+};
+
 describe('CalidadController', () => {
   let controller: CalidadController;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CalidadController],
-      providers: [{ provide: CalidadService, useValue: mockCalidadService() }],
+      providers: [
+        { provide: SeguridadService, useValue: mockSeguridadService },
+        { provide: CalidadService, useValue: mockCalidadService() },
+      ],
     }).compile();
 
     controller = module.get<CalidadController>(CalidadController);
