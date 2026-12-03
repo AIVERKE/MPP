@@ -5,6 +5,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { AuditoriaCambios } from './entities/auditoria-cambios.entity';
 
 const createQueryBuilderMock = () => ({
+  leftJoin: jest.fn().mockReturnThis(),
+  addSelect: jest.fn().mockReturnThis(),
   andWhere: jest.fn().mockReturnThis(),
   orderBy: jest.fn().mockReturnThis(),
   skip: jest.fn().mockReturnThis(),
@@ -100,6 +102,19 @@ describe('AuditoriaService', () => {
         'auditoria.idRegistroOriginal = :idRegistroOriginal',
         { idRegistroOriginal: 42 },
       );
+    });
+
+    it('should join only id and username of the user', async () => {
+      const qb = createQueryBuilderMock();
+      repository.createQueryBuilder.mockReturnValue(qb);
+
+      await service.findAll({});
+
+      expect(qb.leftJoin).toHaveBeenCalledWith('auditoria.usuario', 'usuario');
+      expect(qb.addSelect).toHaveBeenCalledWith([
+        'usuario.id_usuario',
+        'usuario.username',
+      ]);
     });
 
     it('should return paginated result', async () => {

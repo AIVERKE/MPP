@@ -20,10 +20,10 @@ import { SistemaInformacion } from '../../modules/recursos/entities/sistema-info
 import { Equipo } from '../../modules/recursos/entities/equipo.entity';
 import { Indicador } from '../../modules/calidad/entities/indicador.entity';
 import { Normativa } from '../../modules/calidad/entities/normativa.entity';
-import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
 import {
   CarrilDemo,
   CodigoFigura,
+  PasoDemo,
   PROCEDIMIENTOS_DEMO,
   ProcedimientoDemo,
 } from './procedimientos-demo.data';
@@ -48,12 +48,44 @@ const ACCION_POR_FIGURA: Record<CodigoFigura, string> = {
   hexagono: 'Preparar',
 };
 
-interface CarrilResuelto {
+export interface CarrilResuelto {
   unidad: Unidad;
   cargo: Cargo;
 }
 
-const normalizar = (texto: string) =>
+/** Usuarios a los que se atribuyen la elaboración, revisión y aprobación. */
+export interface UsuariosSeed {
+  elaborador: number | null;
+  validadorPlanificacion: number | null;
+  validadorTecnico: number | null;
+  admin: number | null;
+}
+
+/** Entidades creadas para un paso de la matriz (para snapshots de auditoría). */
+export interface PasoCreado {
+  nro: number;
+  paso: PasoDemo;
+  carril: CarrilResuelto;
+  operacion: Operacion;
+  actividad: Actividad;
+  tarea: Tarea;
+  operacionCargo: OperacionCargo;
+  riesgo: Riesgo;
+  control: Control;
+  condicion?: CondicionTarea;
+}
+
+export interface ContextoHistorial {
+  demo: ProcedimientoDemo;
+  procedimiento: Procedimiento;
+  flujo: PasoCreado[];
+  carriles: Map<string, CarrilResuelto>;
+  usuarios: UsuariosSeed;
+  /** Posición del procedimiento en la lista (para escalonar fechas). */
+  indice: number;
+}
+
+export const normalizar = (texto: string) =>
   (texto || '').replace(/\s+/g, ' ').trim().toUpperCase();
 
 /**
@@ -62,36 +94,196 @@ const normalizar = (texto: string) =>
  * Idempotente: identifica los procedimientos por código (PRC-DEMO-00x) y
  * regenera su contenido en cada ejecución.
  */
-export default class ProcedimientosDemoSeeder implements Seeder {
+export class ProcedimientosDemoSeeder implements Seeder {
+  /** Procedimientos a sembrar. Las subclases (p. ej. seed-6) lo sobrescriben. */
+  protected datos(): ProcedimientoDemo[] {
+    return PROCEDIMIENTOS_DEMO;
+  }
+
   public async run(
     dataSource: DataSource,
     _factoryManager: SeederFactoryManager,
   ): Promise<any> {
     await dataSource.transaction(async (manager) => {
       const acciones = await this.asegurarAcciones(manager);
-      const elaborador = await manager
-        .getRepository(Usuario)
-        .findOne({ where: { username: 'admin' } });
+      const usuarios = await this.resolverUsuarios(manager);
 
-      for (const demo of PROCEDIMIENTOS_DEMO) {
-        console.log(`\n> ${demo.codigo} - ${demo.nombre}`);
+      const lista = this.datos();
+      const procesos = new Map<string, Proceso>();
+      const unidadesUsadas = new Set<number>();
+
+      for (const [indice, demo] of lista.entries()) {
+        console.log(`\n> ${demo.codigo} - ${demo.nombre} (v${demo.version})`);
+
+        // Un proceso puede tener varios procedimientos (o versiones): sus carriles
+        // son la unión de los carriles de todos ellos.
+        let proceso = procesos.get(demo.proceso.codigo);
+        if (!proceso) {
+          const union = this.carrilesDelProceso(lista, demo.proceso.codigo);
+          const todos = await this.resolverCarriles(manager, union);
+          proceso = await this.asegurarProceso(manager, demo, todos);
+          procesos.set(demo.proceso.codigo, proceso);
+        }
+
         const carriles = await this.resolverCarriles(manager, demo.carriles);
-        const proceso = await this.asegurarProceso(manager, demo, carriles);
+        carriles.forEach((c) => unidadesUsadas.add(c.unidad.id_unidad));
         const procedimiento = await this.asegurarProcedimiento(
           manager,
           demo,
           proceso,
           carriles,
-          elaborador?.id_usuario ?? null,
+          usuarios.elaborador,
         );
         await this.limpiarFlujo(manager, procedimiento.id_procedimiento);
-        await this.crearFlujo(manager, demo, procedimiento, carriles, acciones);
+        const flujo = await this.crearFlujo(
+          manager,
+          demo,
+          procedimiento,
+          carriles,
+          acciones,
+        );
         await this.enlazarComplementaria(manager, demo, procedimiento);
+        await this.registrarHistorial(manager, {
+          demo,
+          procedimiento,
+          flujo,
+          carriles,
+          usuarios,
+          indice,
+        });
       }
+
+      await this.alFinalizar(manager, usuarios, [...unidadesUsadas]);
     });
   }
 
-  private async asegurarAcciones(
+  /**
+   * Usuarios a quienes se atribuye el trabajo. Por defecto, el Super admin
+   * (username "admin" o "admin@admin.com", o el primer Super admin).
+   */
+  protected async resolverUsuarios(
+    manager: EntityManager,
+  ): Promise<UsuariosSeed> {
+    const filas: Array<{ id: number }> = await manager.query(
+      `SELECT u.id_usuario AS id
+         FROM "Usuario" u
+         LEFT JOIN usuario_rol ur ON ur.id_usuario = u.id_usuario
+         LEFT JOIN "Rol" r ON r.id_rol = ur.id_rol
+        WHERE u.deleted_at IS NULL
+        ORDER BY (u.username IN ('admin', 'admin@admin.com')) DESC,
+                 (r.nombre = 'Super admin') DESC,
+                 u.id_usuario
+        LIMIT 1`,
+    );
+    const admin = filas[0]?.id ?? null;
+    return {
+      elaborador: admin,
+      validadorPlanificacion: admin,
+      validadorTecnico: admin,
+      admin,
+    };
+  }
+
+  /** Gancho al terminar de sembrar (p. ej. asignar alcances a usuarios demo). */
+  protected async alFinalizar(
+    _manager: EntityManager,
+    _usuarios: UsuariosSeed,
+    _idsUnidades: number[],
+  ): Promise<void> {}
+
+  /**
+   * Registra la auditoría del procedimiento. Por defecto solo la secuencia de
+   * versiones (si está definida); seed-6 lo sobrescribe con el historial completo.
+   */
+  protected async registrarHistorial(
+    manager: EntityManager,
+    ctx: ContextoHistorial,
+  ): Promise<void> {
+    await this.registrarHistorialVersiones(
+      manager,
+      ctx.demo,
+      ctx.procedimiento,
+      ctx.usuarios.validadorTecnico,
+    );
+  }
+
+  /** Borra la auditoría de registros que el seeder va a eliminar físicamente. */
+  protected async borrarAuditoria(
+    manager: EntityManager,
+    tabla: string,
+    ids: number[],
+  ) {
+    if (!ids.length) return;
+    await manager.query(
+      `DELETE FROM "Auditoria_Cambios"
+        WHERE tabla_afectada = $1 AND id_registro_original = ANY($2)`,
+      [tabla, ids],
+    );
+  }
+
+  /** Carriles únicos (unidad + cargo) de todos los procedimientos de un proceso. */
+  protected carrilesDelProceso(
+    lista: ProcedimientoDemo[],
+    codigoProceso: string,
+  ): CarrilDemo[] {
+    const union = new Map<string, CarrilDemo>();
+    for (const demo of lista) {
+      if (demo.proceso.codigo !== codigoProceso) continue;
+      for (const carril of demo.carriles) {
+        const key = `${normalizar(carril.unidad)}|${normalizar(carril.cargo)}`;
+        if (!union.has(key)) union.set(key, { ...carril, key });
+      }
+    }
+    return [...union.values()];
+  }
+
+  /**
+   * Registra en Auditoria_Cambios (accion VERSION) la secuencia de versiones del
+   * procedimiento, con fechas escalonadas en el pasado. Idempotente.
+   */
+  protected async registrarHistorialVersiones(
+    manager: EntityManager,
+    demo: ProcedimientoDemo,
+    procedimiento: Procedimiento,
+    idUsuario: number | null,
+  ) {
+    // Sin historial definido no se toca la auditoría (conserva versiones reales).
+    if (!demo.historialVersiones) return;
+    await manager.query(
+      `DELETE FROM "Auditoria_Cambios"
+        WHERE tabla_afectada = 'Procedimiento'
+          AND id_registro_original = $1
+          AND accion = 'VERSION'`,
+      [procedimiento.id_procedimiento],
+    );
+    const historial = demo.historialVersiones ?? [];
+    for (const [i, version] of historial.entries()) {
+      const anterior = i === 0 ? null : historial[i - 1];
+      const diasAtras = (historial.length - i) * 60;
+      await manager.query(
+        `INSERT INTO "Auditoria_Cambios"
+           (tabla_afectada, id_registro_original, accion, datos_anteriores,
+            datos_nuevos, id_usuario, fecha_cambio, motivo_cambio)
+         VALUES ('Procedimiento', $1, 'VERSION', $2, $3, $4,
+                 NOW() - make_interval(days => $5), $6)`,
+        [
+          procedimiento.id_procedimiento,
+          JSON.stringify({ version: anterior ?? '' }),
+          JSON.stringify({ version }),
+          idUsuario,
+          diasAtras,
+          anterior
+            ? `Actualización de versión ${anterior} a ${version} (seed)`
+            : `Aprobación inicial v${version} (seed)`,
+        ],
+      );
+    }
+    if (historial.length) {
+      console.log(`  + Historial de versiones: ${historial.join(' -> ')}`);
+    }
+  }
+
+  protected async asegurarAcciones(
     manager: EntityManager,
   ): Promise<Record<CodigoFigura, Accion>> {
     const figuraRepo = manager.getRepository(Figura);
@@ -128,7 +320,7 @@ export default class ProcedimientosDemoSeeder implements Seeder {
     return resultado;
   }
 
-  private async resolverCarriles(
+  protected async resolverCarriles(
     manager: EntityManager,
     carriles: CarrilDemo[],
   ): Promise<Map<string, CarrilResuelto>> {
@@ -185,7 +377,7 @@ export default class ProcedimientosDemoSeeder implements Seeder {
     return resueltos;
   }
 
-  private async asegurarProceso(
+  protected async asegurarProceso(
     manager: EntityManager,
     demo: ProcedimientoDemo,
     carriles: Map<string, CarrilResuelto>,
@@ -210,6 +402,15 @@ export default class ProcedimientosDemoSeeder implements Seeder {
       deletedAt: null as unknown as Date,
     });
 
+    const lanesPrevios: Array<{ id: number }> = await manager.query(
+      'SELECT id FROM cargo_proceso WHERE id_proceso = $1',
+      [proceso.id_proceso],
+    );
+    await this.borrarAuditoria(
+      manager,
+      'CargoProceso',
+      lanesPrevios.map((l) => l.id),
+    );
     await cargoProcesoRepo
       .createQueryBuilder()
       .delete()
@@ -231,7 +432,7 @@ export default class ProcedimientosDemoSeeder implements Seeder {
     return proceso;
   }
 
-  private async asegurarProcedimiento(
+  protected async asegurarProcedimiento(
     manager: EntityManager,
     demo: ProcedimientoDemo,
     proceso: Proceso,
@@ -269,13 +470,41 @@ export default class ProcedimientosDemoSeeder implements Seeder {
     });
   }
 
-  private async limpiarFlujo(manager: EntityManager, idProcedimiento: number) {
+  protected async limpiarFlujo(manager: EntityManager, idProcedimiento: number) {
     const operaciones: Array<{ id: number }> = await manager.query(
       'SELECT id_operaciones AS id FROM "Operacion" WHERE id_procedimiento = $1',
       [idProcedimiento],
     );
     const opIds = operaciones.map((o) => o.id);
     if (!opIds.length) return;
+
+    // Auditoría de los registros que se eliminarán (sus ids no volverán a existir)
+    const idsDe = async (sql: string) =>
+      ((await manager.query(sql, [opIds])) as Array<{ id: number }>).map(
+        (r) => r.id,
+      );
+    const auditables: Array<[string, string]> = [
+      ['Actividad', 'SELECT id_actividad AS id FROM "Actividad" WHERE id_operaciones = ANY($1)'],
+      ['OperacionCargo', 'SELECT id FROM operacion_cargo WHERE id_operacion = ANY($1)'],
+      ['Requisitos', 'SELECT id_requisitos AS id FROM "Requisitos" WHERE id_operacion = ANY($1)'],
+      ['Riesgo', 'SELECT id_riesgo AS id FROM "Riesgo" WHERE id_operacion = ANY($1)'],
+      ['Control', 'SELECT id_control AS id FROM "Control" WHERE id_operacion = ANY($1)'],
+      [
+        'DocumentoReferencia',
+        'SELECT id_documento_referencia AS id FROM operacion_documento_referencia WHERE id_operacion = ANY($1)',
+      ],
+      [
+        'CondicionTarea',
+        `SELECT c.id_condicion AS id FROM "CondicionTarea" c
+           JOIN "Tarea" t ON t.id_tarea = c.id_tarea
+           JOIN "Actividad" a ON a.id_actividad = t.id_actividad
+          WHERE a.id_operaciones = ANY($1)`,
+      ],
+    ];
+    for (const [tabla, sql] of auditables) {
+      await this.borrarAuditoria(manager, tabla, await idsDe(sql));
+    }
+    await this.borrarAuditoria(manager, 'Operacion', opIds);
 
     const tareas: Array<{ id: number }> = await manager.query(
       `SELECT t.id_tarea AS id FROM "Tarea" t
@@ -284,6 +513,7 @@ export default class ProcedimientosDemoSeeder implements Seeder {
       [opIds],
     );
     const tareaIds = tareas.map((t) => t.id);
+    await this.borrarAuditoria(manager, 'Tarea', tareaIds);
     if (tareaIds.length) {
       await manager.query(
         `DELETE FROM "CondicionTarea"
@@ -323,14 +553,15 @@ export default class ProcedimientosDemoSeeder implements Seeder {
     console.log(`  - Flujo anterior eliminado (${opIds.length} operaciones)`);
   }
 
-  private async crearFlujo(
+  protected async crearFlujo(
     manager: EntityManager,
     demo: ProcedimientoDemo,
     procedimiento: Procedimiento,
     carriles: Map<string, CarrilResuelto>,
     acciones: Record<CodigoFigura, Accion>,
-  ) {
+  ): Promise<PasoCreado[]> {
     const tareaPorPaso = new Map<number, number>();
+    const creados: PasoCreado[] = [];
 
     for (const [index, paso] of demo.pasos.entries()) {
       const nro = index + 1;
@@ -365,7 +596,7 @@ export default class ProcedimientosDemoSeeder implements Seeder {
       );
       tareaPorPaso.set(nro, tarea.id_tarea);
 
-      await manager.save(
+      const operacionCargo = await manager.save(
         manager.create(OperacionCargo, {
           id_operacion: operacion.id_operaciones,
           id_cargo: carril.cargo.id_cargo,
@@ -385,14 +616,14 @@ export default class ProcedimientosDemoSeeder implements Seeder {
           tipo_entrada: 'solicitante',
         }),
       ]);
-      await manager.save(
+      const riesgo = await manager.save(
         manager.create(Riesgo, {
           id_operacion: operacion.id_operaciones,
           descripcion: paso.riesgo.descripcion,
           nivel: paso.riesgo.nivel,
         }),
       );
-      await manager.save(
+      const control = await manager.save(
         manager.create(Control, {
           id_operacion: operacion.id_operaciones,
           descripcion: paso.control.descripcion,
@@ -405,6 +636,17 @@ export default class ProcedimientosDemoSeeder implements Seeder {
           operaciones: [operacion],
         }),
       );
+      creados.push({
+        nro,
+        paso,
+        carril,
+        operacion,
+        actividad,
+        tarea,
+        operacionCargo,
+        riesgo,
+        control,
+      });
     }
 
     let decisiones = 0;
@@ -416,7 +658,7 @@ export default class ProcedimientosDemoSeeder implements Seeder {
       if (paso.figura !== 'rombo' || !destinoSi || !destinoNo) {
         throw new Error(`${demo.codigo} paso ${nro}: decisión mal definida`);
       }
-      await manager.save(
+      creados[index].condicion = await manager.save(
         manager.create(CondicionTarea, {
           id_tarea: tareaPorPaso.get(nro)!,
           tipo_condicion: 'if',
@@ -431,9 +673,10 @@ export default class ProcedimientosDemoSeeder implements Seeder {
     console.log(
       `  + Flujo creado: ${demo.pasos.length} operaciones, ${decisiones} decisiones`,
     );
+    return creados;
   }
 
-  private async enlazarComplementaria(
+  protected async enlazarComplementaria(
     manager: EntityManager,
     demo: ProcedimientoDemo,
     procedimiento: Procedimiento,
@@ -479,3 +722,5 @@ export default class ProcedimientosDemoSeeder implements Seeder {
     );
   }
 }
+
+export default ProcedimientosDemoSeeder;

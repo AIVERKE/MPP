@@ -54,8 +54,11 @@ export class AuditoriaService {
     const limit = query.limit && query.limit > 0 ? Number(query.limit) : 20;
     const skip = (page - 1) * limit;
 
-    const queryBuilder =
-      this.auditoriaRepository.createQueryBuilder('auditoria');
+    // Solo id y username del usuario (nunca la contraseña ni otros datos)
+    const queryBuilder = this.auditoriaRepository
+      .createQueryBuilder('auditoria')
+      .leftJoin('auditoria.usuario', 'usuario')
+      .addSelect(['usuario.id_usuario', 'usuario.username']);
 
     if (query.tablaAfectada) {
       queryBuilder.andWhere('auditoria.tablaAfectada = :tablaAfectada', {

@@ -32,13 +32,16 @@ const tablasDisponibles = [
   "Proceso",
   "Procedimiento",
   "Operacion",
+  "Tarea",
   "Actividad",
+  "OperacionCargo",
+  "CondicionTarea",
   "CargoProceso",
   "Unidad",
   "Cargo",
   "Normativa",
   "Indicador",
-  "Requisito",
+  "Requisitos",
   "Riesgo",
   "Control",
   "SistemaInformacion",
@@ -47,7 +50,13 @@ const tablasDisponibles = [
   "Usuario",
 ];
 
-const accionesDisponibles = ["CREATE", "UPDATE", "DELETE", "VERSION"];
+const accionesDisponibles = ["CREATE", "UPDATE", "DELETE", "VERSION", "CAMBIO_ESTADO"];
+
+const nombreUsuario = (log) =>
+  log?.usuario?.username || (log?.idUsuario ? `Usuario #${log.idUsuario}` : "Sistema");
+
+const inicialUsuario = (log) =>
+  (log?.usuario?.username || (log?.idUsuario ? String(log.idUsuario) : "S")).charAt(0).toUpperCase();
 
 // --- DETALLE JSON DIALOG ---
 const showDetailDialog = ref(false);
@@ -130,6 +139,8 @@ const getAccionColor = (accion) => {
       return "error";
     case "VERSION":
       return "purple";
+    case "CAMBIO_ESTADO":
+      return "orange-darken-2";
     default:
       return "primary";
   }
@@ -328,9 +339,17 @@ onMounted(() => {
                 <td class="py-3 px-4">
                   <div class="d-flex align-center">
                     <v-avatar color="primary-lighten-4" size="24" class="mr-2 text-caption font-weight-bold">
-                      {{ log.idUsuario || "U" }}
+                      {{ inicialUsuario(log) }}
                     </v-avatar>
-                    <span class="text-body-2">Usuario ID: {{ log.idUsuario || 'Sistema' }}</span>
+                    <div class="d-flex flex-column">
+                      <span class="text-body-2">{{ nombreUsuario(log) }}</span>
+                      <span
+                        v-if="log.motivoCambio"
+                        class="text-caption text-grey-darken-1 text-truncate"
+                        style="max-width: 320px;"
+                        :title="log.motivoCambio"
+                      >{{ log.motivoCambio }}</span>
+                    </div>
                   </div>
                 </td>
                 <td class="text-caption text-slate-700 font-weight-medium py-3 px-4">
@@ -382,7 +401,7 @@ onMounted(() => {
                   Auditoría #{{ selectedLog.id_auditoria }} — {{ selectedLog.tablaAfectada }}
                 </div>
                 <div class="text-caption text-grey">
-                  {{ formatAuditDate(selectedLog.fechaCambio) }} • Ejecutado por Usuario ID {{ selectedLog.idUsuario || 'Sistema' }}
+                  {{ formatAuditDate(selectedLog.fechaCambio) }} • Ejecutado por {{ nombreUsuario(selectedLog) }}
                 </div>
               </div>
             </div>
@@ -393,6 +412,16 @@ onMounted(() => {
           </v-card-title>
 
           <v-card-text class="pa-0">
+            <v-alert
+              v-if="selectedLog.motivoCambio"
+              type="info"
+              variant="tonal"
+              density="compact"
+              class="mb-4"
+              icon="mdi-comment-text-outline"
+            >
+              <strong>Motivo:</strong> {{ selectedLog.motivoCambio }}
+            </v-alert>
             <v-row>
               <!-- ESTADO ANTERIOR -->
               <v-col cols="12" md="6">

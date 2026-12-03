@@ -48,6 +48,8 @@ export interface ProcedimientoDemo {
   periodicidad: string;
   version: string;
   estado_version: 'Borrador' | 'En revisión' | 'Aprobado' | 'Renovado';
+  /** Secuencia de versiones registrada en Auditoria_Cambios (accion VERSION). */
+  historialVersiones?: string[];
   carriles: CarrilDemo[];
   /** Claves de carril cuyas unidades se registran como instalaciones. */
   instalaciones: string[];
@@ -1218,6 +1220,31 @@ const reclamos: ProcedimientoDemo = {
     },
   ],
 };
+
+/**
+ * Crea otra versión de un procedimiento (mismo nombre → la vista Historial las
+ * agrupa en el selector de versiones). El código debe terminar en "-vX.Y".
+ * `ajustarPasos` no debe insertar ni quitar pasos (las decisiones usan números de paso).
+ */
+export const nuevaVersion = (
+  base: ProcedimientoDemo,
+  cambios: {
+    codigo: string;
+    version: string;
+    estado_version: ProcedimientoDemo['estado_version'];
+    historialVersiones?: string[];
+    ajustarPasos?: (pasos: PasoDemo[]) => PasoDemo[];
+  },
+): ProcedimientoDemo => ({
+  ...base,
+  codigo: cambios.codigo,
+  version: cambios.version,
+  estado_version: cambios.estado_version,
+  historialVersiones: cambios.historialVersiones,
+  pasos: cambios.ajustarPasos
+    ? cambios.ajustarPasos(base.pasos.map((p) => ({ ...p })))
+    : base.pasos,
+});
 
 export const PROCEDIMIENTOS_DEMO: ProcedimientoDemo[] = [
   compraBienes,

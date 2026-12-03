@@ -601,7 +601,7 @@
                       v{{ entry.datosNuevos?.version || "—" }}
                     </td>
                     <td>{{ formatAuditDate(entry.fechaCambio) }}</td>
-                    <td>{{ entry.idUsuario || "—" }}</td>
+                    <td>{{ entry.usuario?.username || (entry.idUsuario ? `Usuario #${entry.idUsuario}` : "—") }}</td>
                   </tr>
                 </tbody>
               </v-table>
