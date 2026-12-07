@@ -14,6 +14,8 @@ import {
 import FiguraSelect from "@/components/mpp/FiguraSelect.vue";
 import FiguraShapePreview from "@/components/mpp/FiguraShapePreview.vue";
 import { rules } from "@/utils/rules";
+import { createEmptyRow, rowIsEmpty } from "@/utils/matrizRow";
+import { useRowAutosave } from "@/composables/useRowAutosave";
 import { toPng } from "html-to-image";
 import { jsPDF } from "jspdf";
 
@@ -26,7 +28,7 @@ const props = defineProps({
 
 const emit = defineEmits(["back", "finalize"]);
 const mppStore = useMppCoreStore();
-const { xs, smAndDown } = useDisplay();
+const { xs } = useDisplay();
 
 // --- ESTADOS DE UI ---
 const isSaving = ref(false);
@@ -140,97 +142,21 @@ const procesoNombre = computed(() => {
 });
 
 // --- ESTADO DE LA MATRIZ ---
-const rows = ref([
-  {
-    id: Date.now().toString(),
-    nro: 1,
-    requisitos: "",
-    actividad: "",
-    tarea: "",
-    texto_figura: "",
-    referencia: "",
-    riesgo: "",
-    control: "",
-    salida: "",
-    plazo: 1,
-    solicitante: "",
-    accionId: null,
-    responsableCargoId: null,
-    responsableUnidadId: null,
-    status: "idle", // 'idle', 'saving', 'saved', 'error'
-    savedIds: {
-      operacion: null,
-      actividad: null,
-      tarea: null,
-      responsable: null,
-      riesgo: null,
-      control: null,
-      requisito: null,
-    },
-  },
-]);
+const rows = ref([createEmptyRow()]);
 
-// --- AUTO-GUARDADO POR FILA ---
-// Cada cambio programa el guardado de su fila (2,5 s de espera). Por fila
-// hay como mucho un guardado en vuelo; si la fila cambia mientras se guarda
-// queda "sucia" y se vuelve a guardar al terminar, así no se pierde nada.
-// Antes de salir (volver, finalizar, cambiar de ruta) se vacía la cola.
+// --- AUTO-GUARDADO POR FILA (cola en composables/useRowAutosave.js) ---
 let isUnmounted = false;
-let saveTimeouts = {};
-/** Filas con cambios aún no enviados. */
-const dirtyRows = new Set();
-/** Guardado en vuelo por fila (row.id → Promise). */
-const savePromises = new Map();
-/** Filas quitadas de la tabla: su guardado pendiente se descarta. */
-const removedRows = new Set();
-const pendingCount = ref(0);
-const refreshPending = () => {
-  pendingCount.value = new Set([...dirtyRows, ...savePromises.keys()]).size;
-};
-/** Procedimiento al que pertenecen las filas cargadas. */
-let activeProcedimientoId = props.procedimientoId;
-
-const clearSaveTimeouts = () => {
-  Object.values(saveTimeouts).forEach(clearTimeout);
-  saveTimeouts = {};
-};
-
-const MATRIX_FIELDS_TO_WATCH = [
-  "nro",
-  "actividad",
-  "tarea",
-  "texto_figura",
-  "accionId",
-  "responsableCargoId",
-  "responsableUnidadId",
-  "riesgo",
-  "control",
-  "requisitos",
-  "referencia",
-  "solicitante",
-  "salida",
-  "plazo",
-];
-
-const rowIsEmpty = (row) =>
-  !row.actividad &&
-  !row.tarea &&
-  !row.accionId &&
-  !row.responsableCargoId &&
-  !row.riesgo &&
-  !row.control &&
-  !row.requisitos;
 
 /** Un intento de guardado de la fila. Devuelve true si quedó guardada. */
-const saveMatrixRow = async (row) => {
+const saveMatrixRow = async (row, idProcedimiento) => {
   // Una fila nueva sin contenido no se crea; una ya guardada sí se envía
   // aunque se haya vaciado (para borrar lo que tenía).
-  if (!activeProcedimientoId || (!row.savedIds?.operacion && rowIsEmpty(row))) {
+  if (!idProcedimiento || (!row.savedIds?.operacion && rowIsEmpty(row))) {
     return true;
   }
   try {
     row.status = "saving";
-    row.savedIds = await mppStore.saveMatrixRow(row, activeProcedimientoId);
+    row.savedIds = await mppStore.saveMatrixRow(row, idProcedimiento);
     row.status = "saved";
     lastSaved.value = new Date().toLocaleTimeString();
     setTimeout(() => {
@@ -251,68 +177,34 @@ const saveMatrixRow = async (row) => {
   }
 };
 
-/** Guarda la fila hasta que no queden cambios (o falle). */
-const runSave = (row) => {
-  if (savePromises.has(row.id)) return savePromises.get(row.id);
-  if (!dirtyRows.has(row.id)) return Promise.resolve();
-  const promise = (async () => {
-    try {
-      while (dirtyRows.has(row.id) && !removedRows.has(row.id)) {
-        dirtyRows.delete(row.id);
-        const ok = await saveMatrixRow(row);
-        if (!ok) {
-          dirtyRows.add(row.id); // sigue pendiente: se reintenta al próximo cambio o al salir
-          break;
-        }
-      }
-    } finally {
-      savePromises.delete(row.id);
-      refreshPending();
-    }
-  })();
-  savePromises.set(row.id, promise);
-  refreshPending();
-  return promise;
-};
-
-const scheduleSave = (row, delay = 2500) => {
-  if (soloLectura.value) return;
-  dirtyRows.add(row.id);
-  refreshPending();
-  if (saveTimeouts[row.id]) clearTimeout(saveTimeouts[row.id]);
-  saveTimeouts[row.id] = setTimeout(() => {
-    delete saveTimeouts[row.id];
-    runSave(row);
-  }, delay);
-};
-
-/**
- * Envía ya todos los cambios pendientes y espera a que terminen.
- * Devuelve true si no queda nada sin guardar.
- */
-const flushPendingSaves = async () => {
-  clearSaveTimeouts();
-  const pendientes = rows.value.filter(
-    (r) => dirtyRows.has(r.id) || savePromises.has(r.id),
-  );
-  await Promise.all(pendientes.map((r) => runSave(r)));
-  return !rows.value.some((r) => dirtyRows.has(r.id));
-};
-
-const hasPendingChanges = () => dirtyRows.size > 0 || savePromises.size > 0;
+const {
+  pendingCount,
+  flushPendingSaves,
+  hasPendingChanges,
+  isRowSaving,
+  confirmLeave: vaciarColaAntesDeSalir,
+  handleBeforeUnload,
+  discardRow,
+  restoreRow,
+  reset: resetAutosave,
+  activeProcedimientoId,
+} = useRowAutosave({
+  rows,
+  procedimientoId: () => props.procedimientoId,
+  saveRow: saveMatrixRow,
+  isPaused: () => isHydrating.value || isUnmounted,
+  isReadOnly: () => soloLectura.value,
+  onFieldChange: (row, campo, anterior, nuevo) => {
+    if (campo === "accionId") clearCondicionAlSalirDeRombo(row, anterior, nuevo);
+  },
+});
 
 /** Vacía la cola antes de salir; si algo falló, pregunta. */
 const confirmLeave = async () => {
   if (!hasPendingChanges()) return true;
   isSaving.value = true;
   try {
-    const ok = await flushPendingSaves();
-    return (
-      ok ||
-      confirm(
-        "Hay filas que no se pudieron guardar (marcadas en rojo). Si sale ahora, se perderán esos cambios. ¿Salir igualmente?",
-      )
-    );
+    return await vaciarColaAntesDeSalir();
   } finally {
     isSaving.value = false;
   }
@@ -330,58 +222,8 @@ onBeforeRouteLeave(async () => {
   return await confirmLeave();
 });
 
-const handleBeforeUnload = (event) => {
-  if (!hasPendingChanges()) return;
-  flushPendingSaves();
-  event.preventDefault();
-  event.returnValue = "";
-};
-
 /** Antes de cambiar de estado se guarda todo: tras salir de Borrador la API rechaza cambios. */
 const beforeEstadoChange = () => flushPendingSaves();
-
-// Auto-guardado: snapshot de campos concretos (sin JSON clone profundo)
-watch(
-  () =>
-    rows.value.map((row) => ({
-      id: row.id,
-      ...Object.fromEntries(MATRIX_FIELDS_TO_WATCH.map((f) => [f, row[f]])),
-    })),
-  (newRows, oldRows) => {
-    if (isHydrating.value || isUnmounted || soloLectura.value) return;
-
-    newRows.forEach((row) => {
-      const oldRow = oldRows?.find((r) => r.id === row.id);
-      const originalRow = rows.value.find((r) => r.id === row.id);
-      if (!originalRow) return;
-
-      const changedField = oldRow
-        ? MATRIX_FIELDS_TO_WATCH.find((f) => row[f] !== oldRow[f])
-        : null;
-      // Fila nueva o sin cambios en campos vigilados: solo nuevas programan save
-      if (oldRow && !changedField) return;
-
-      if (changedField === "accionId") {
-        clearCondicionAlSalirDeRombo(
-          originalRow,
-          oldRow.accionId,
-          row.accionId,
-        );
-      }
-
-      scheduleSave(originalRow);
-    });
-  },
-);
-
-watch(
-  () => props.procedimientoId,
-  async (nuevo) => {
-    // Las filas cargadas son del procedimiento anterior: se guardan con su id.
-    await flushPendingSaves();
-    activeProcedimientoId = nuevo;
-  },
-);
 
 // Función para manejar el clic en la celda del carril (Asignar Responsable y Guardar)
 // Se guarda cargo + unidad: un mismo cargo puede existir en varias unidades.
@@ -514,39 +356,13 @@ const activeUnitCargos = computed(() => {
 // --- ACCIONES DE LA MATRIZ ---
 const addRow = () => {
   if (soloLectura.value) return;
-  rows.value.push({
-    id: Date.now().toString(),
-    nro: rows.value.length + 1,
-    requisitos: "",
-    actividad: "",
-    tarea: "",
-    texto_figura: "",
-    referencia: "",
-    riesgo: "",
-    control: "",
-    salida: "",
-    plazo: 1,
-    solicitante: "",
-    accionId: null,
-    responsableCargoId: null,
-    responsableUnidadId: null,
-    status: "idle",
-    savedIds: {
-      operacion: null,
-      actividad: null,
-      tarea: null,
-      responsable: null,
-      riesgo: null,
-      control: null,
-      requisito: null,
-    },
-  });
+  rows.value.push(createEmptyRow(rows.value.length + 1));
 };
 
 const removeRow = async (index) => {
   if (soloLectura.value) return;
   const row = rows.value[index];
-  const guardadaOEnCurso = row.savedIds?.operacion || savePromises.has(row.id);
+  const guardadaOEnCurso = row.savedIds?.operacion || isRowSaving(row);
   if (
     guardadaOEnCurso &&
     !confirm(`¿Estás seguro de eliminar la fila ${row.nro} y todos sus datos vinculados?`)
@@ -556,19 +372,12 @@ const removeRow = async (index) => {
 
   // Descartar el guardado pendiente; si hay uno en vuelo, esperarlo para
   // conocer el id de la operación recién creada y poder borrarla.
-  if (saveTimeouts[row.id]) {
-    clearTimeout(saveTimeouts[row.id]);
-    delete saveTimeouts[row.id];
-  }
-  removedRows.add(row.id);
-  dirtyRows.delete(row.id);
-  if (savePromises.has(row.id)) await savePromises.get(row.id);
-  refreshPending();
+  await discardRow(row);
 
   if (row.savedIds?.operacion) {
     try {
       row.status = "saving";
-      await mppStore.deleteMatrixRow(row.savedIds, activeProcedimientoId);
+      await mppStore.deleteMatrixRow(row.savedIds, activeProcedimientoId());
       snackbar.value = {
         show: true,
         text: `Fila ${row.nro} eliminada`,
@@ -576,7 +385,7 @@ const removeRow = async (index) => {
       };
     } catch (e) {
       console.error(`[MatrixUI] Error eliminando fila ${row.nro}:`, e);
-      removedRows.delete(row.id);
+      restoreRow(row);
       snackbar.value = {
         show: true,
         text: `Fila ${row.nro}: ${apiErrorMessage(e, "error al borrar en el servidor")}`,
@@ -593,33 +402,7 @@ const removeRow = async (index) => {
     rows.value.forEach((r, i) => (r.nro = i + 1));
   } else {
     // Si es la última fila, solo limpiarla
-    rows.value[0] = {
-      id: Date.now().toString(),
-      nro: 1,
-      requisitos: "",
-      actividad: "",
-      tarea: "",
-      texto_figura: "",
-      referencia: "",
-      riesgo: "",
-      control: "",
-      salida: "",
-      plazo: 1,
-      solicitante: "",
-      accionId: null,
-      responsableCargoId: null,
-      responsableUnidadId: null,
-      status: "idle",
-      savedIds: {
-        operacion: null,
-        actividad: null,
-        tarea: null,
-        responsable: null,
-        riesgo: null,
-        control: null,
-        requisito: null,
-      },
-    };
+    rows.value[0] = createEmptyRow();
   }
 };
 
@@ -1140,19 +923,6 @@ watch(
   },
 );
 
-// Obtener nombre del cargo
-const getCargoName = (cargoId) => {
-  if (!cargoId) return "";
-  if (mppStore.cargos.length) {
-    const c = mppStore.cargos.find((cargo) => cargo.id_cargo === cargoId);
-    if (c) return c.nombre;
-  }
-  for (const u of mppStore.unidades) {
-    const c = (u.cargos || []).find((cargo) => cargo.id_cargo === cargoId);
-    if (c) return c.nombre;
-  }
-  return `Cargo #${cargoId}`;
-};
 
 // Registro rápido de acción
 const createQuickAction = async () => {
@@ -1333,8 +1103,7 @@ const toggleCargo = async (cId, targetUnitId = null) => {
 };
 
 onMounted(async () => {
-  clearSaveTimeouts();
-  activeProcedimientoId = props.procedimientoId;
+  resetAutosave();
   isHydrating.value = true; // ACTIVAR ESCUDO
   try {
     if (!mppStore.unidades.length) await mppStore.fetchUnidades();

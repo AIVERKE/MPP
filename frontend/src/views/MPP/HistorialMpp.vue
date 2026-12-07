@@ -1666,11 +1666,6 @@ const getProcedimientosCount = (procesoId) => {
   }).length;
 };
 
-const getProcedureVersionString = (selectedId, versiones) => {
-  const vObj = versiones.find((v) => v.id_procedimiento === selectedId);
-  return vObj ? vObj.version : "1.0";
-};
-
 const getProcedureStatus = (selectedId, versiones) => {
   const vObj = versiones.find((v) => v.id_procedimiento === selectedId);
   return vObj ? (vObj.estado_version || "Borrador") : "Borrador";

@@ -579,7 +579,7 @@ const handleDeleteResource = async () => {
     if (selectedNormativa.value === id) selectedNormativa.value = null;
     showResourceDialog.value = false;
     snackbar.value = { show: true, text: "ELIMINADO", color: "success" };
-  } catch (e) {
+  } catch {
     snackbar.value = { show: true, text: "ERROR AL ELIMINAR", color: "error" };
   }
 };

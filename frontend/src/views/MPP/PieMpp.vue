@@ -802,7 +802,6 @@ const selectedInstallationIds = computed({
   async set(newIds) {
     const pId = Number(props.procedimientoId);
     try {
-      console.log(`📡 [Form-Comp] Sincronizando instalaciones para procedimiento ${pId}:`, newIds);
       await mppStore.updateProcedimiento(pId, { id_instalaciones: newIds.map(Number) });
       showNotification("Instalaciones sincronizadas con éxito", "success");
     } catch (err) {
