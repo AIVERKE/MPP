@@ -106,13 +106,38 @@ export const getClaseColor = (val, clases = []) => {
   return item ? item.color : "#757575";
 };
 
+const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+/** Escapa un texto para insertarlo como HTML (v-html). */
+export const escapeHtml = (text) =>
+  String(text ?? "").replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+
+const escapeRegExp = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Resalta `query` dentro de `text` para mostrarlo con v-html.
+ * Todo se escapa: ni el texto (datos de la API) ni la búsqueda pueden
+ * inyectar HTML, y la búsqueda se trata como texto literal, no como regex.
+ */
 export const highlightText = (text, query) => {
-  if (!query || !text) return text;
-  const re = new RegExp(`(${query})`, "gi");
-  return String(text).replace(
+  const safe = escapeHtml(text);
+  if (!query || !text) return safe;
+  const re = new RegExp(`(${escapeRegExp(escapeHtml(query))})`, "gi");
+  return safe.replace(
     re,
     '<mark style="background-color: #FFEB3B; font-weight: bold; border-radius: 2px; padding: 0 2px;">$1</mark>',
   );
+};
+
+/** Devuelve la URL solo si es http(s); evita enlaces javascript:, data:, etc. */
+export const safeHref = (url) => {
+  if (typeof url !== "string" || !url.trim()) return null;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+  } catch {
+    return null;
+  }
 };
 
 /**

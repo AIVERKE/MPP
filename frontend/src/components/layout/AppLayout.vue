@@ -17,7 +17,6 @@ const authStore = useAuthStore();
 const themeStore = useThemeStore();
 const { mdAndDown, smAndDown } = useDisplay();
 
-const isSoloConsultor = computed(() => authStore.isSoloConsultor);
 const canEditMpp = computed(() => authStore.canEditMpp);
 const isSuperAdmin = computed(() => authStore.hasRole('Super admin'));
 
@@ -232,7 +231,7 @@ const handleLogout = async () => {
             value="profile"
           ></v-list-item>
           <v-list-item
-            v-if="!isSoloConsultor"
+            v-if="canEditMpp"
             prepend-icon="mdi-cog"
             title="Configuración"
             value="settings"
@@ -293,7 +292,7 @@ const handleLogout = async () => {
               to="/mpp/historial-mpp"
             ></v-list-item>
             <v-list-item
-              v-if="!isSoloConsultor"
+              v-if="canEditMpp"
               prepend-icon="mdi-cog"
               title="CONFIGURACIÓN DE FIGURAS"
               to="/configuracion"
@@ -373,7 +372,7 @@ const handleLogout = async () => {
         <v-icon size="20">mdi-account-multiple</v-icon>
         <span style="font-size: 10px;">Usuarios</span>
       </v-btn>
-      <v-btn to="/mpp/gestion-mpp" value="mpp">
+      <v-btn v-if="canEditMpp" to="/mpp/gestion-mpp" value="mpp">
         <v-icon size="20">mdi-sitemap</v-icon>
         <span style="font-size: 10px;">MPP</span>
       </v-btn>

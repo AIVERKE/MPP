@@ -1,7 +1,6 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
-import axios from "axios";
-import { useAuthStore } from "./auth";
+import http from "@/api/http";
 import { API_URL } from "@/config/env";
 
 const BASE_URL = `${API_URL}/seguridad`;
@@ -14,18 +13,12 @@ export const useUsuariosStore = defineStore("usuarios", () => {
   const loading = ref(false);
   const error = ref(null);
 
-  function authHeaders() {
-    const authStore = useAuthStore();
-    return authStore.getAuthHeader();
-  }
-
   async function fetchUsuarios(incluirInactivos = false) {
     loading.value = true;
     error.value = null;
     try {
-      const response = await axios.get(`${BASE_URL}/usuarios`, {
+      const response = await http.get(`${BASE_URL}/usuarios`, {
         params: incluirInactivos ? { incluirInactivos: true } : undefined,
-        headers: authHeaders(),
       });
       usuarios.value = response.data || [];
       return usuarios.value;
@@ -40,9 +33,7 @@ export const useUsuariosStore = defineStore("usuarios", () => {
 
   async function fetchRoles() {
     try {
-      const response = await axios.get(`${BASE_URL}/roles`, {
-        headers: authHeaders(),
-      });
+      const response = await http.get(`${BASE_URL}/roles`);
       roles.value = response.data || [];
       return roles.value;
     } catch (err) {
@@ -53,9 +44,7 @@ export const useUsuariosStore = defineStore("usuarios", () => {
 
   async function fetchUnidades() {
     try {
-      const response = await axios.get(`${ORG_URL}/unidades`, {
-        headers: authHeaders(),
-      });
+      const response = await http.get(`${ORG_URL}/unidades`);
       unidades.value = response.data?.data || response.data || [];
       return unidades.value;
     } catch (err) {
@@ -66,54 +55,45 @@ export const useUsuariosStore = defineStore("usuarios", () => {
   }
 
   async function createUsuario(payload) {
-    const response = await axios.post(`${BASE_URL}/usuarios`, payload, {
-      headers: authHeaders(),
-    });
+    const response = await http.post(`${BASE_URL}/usuarios`, payload);
     await fetchUsuarios();
     return response.data;
   }
 
   async function updateUsuario(id, payload) {
-    const response = await axios.put(`${BASE_URL}/usuarios/${id}`, payload, {
-      headers: authHeaders(),
-    });
+    const response = await http.put(`${BASE_URL}/usuarios/${id}`, payload);
     await fetchUsuarios();
     return response.data;
   }
 
   async function deleteUsuario(id) {
-    const response = await axios.delete(`${BASE_URL}/usuarios/${id}`, {
-      headers: authHeaders(),
-    });
+    const response = await http.delete(`${BASE_URL}/usuarios/${id}`);
     await fetchUsuarios();
     return response.data;
   }
 
   async function updateEstado(id, activo) {
-    const response = await axios.patch(
+    const response = await http.patch(
       `${BASE_URL}/usuarios/${id}/estado`,
       { activo },
-      { headers: authHeaders() },
     );
     await fetchUsuarios();
     return response.data;
   }
 
   async function updateRoles(id, rolesIds) {
-    const response = await axios.put(
+    const response = await http.put(
       `${BASE_URL}/usuarios/${id}/roles`,
       { roles: rolesIds },
-      { headers: authHeaders() },
     );
     await fetchUsuarios();
     return response.data;
   }
 
   async function updateAlcances(id, alcances) {
-    const response = await axios.put(
+    const response = await http.put(
       `${BASE_URL}/usuarios/${id}/alcances`,
       { alcances },
-      { headers: authHeaders() },
     );
     await fetchUsuarios();
     return response.data;

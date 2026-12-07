@@ -1,8 +1,9 @@
 ﻿<script setup>
-import { ref, onMounted, onUnmounted, watch, computed } from "vue";
+import { ref, onMounted, onUnmounted, watch, computed, nextTick } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useMppCoreStore } from "@/stores/mpp_core";
-import { ESTADOS_VERSION } from "@/components/dashboard/estados";
+import { apiErrorMessage } from "@/api/http";
+import EstadoVersionSelector from "@/components/mpp/EstadoVersionSelector.vue";
 import { rules } from "@/utils/rules";
 import MatrizMpp from "./MatrizMpp.vue";
 import PieMpp from "./PieMpp.vue";
@@ -29,7 +30,7 @@ const isStep3Valid = computed(() =>
     !!procedureHeader.value.alcance &&
     !!selectedNormativa.value
 );
-const canStartDesign = computed(() => isStep1Valid.value && isStep2Valid.value && isStep3Valid.value && !isProcedimientoInactivo.value);
+const canStartDesign = computed(() => isStep1Valid.value && isStep2Valid.value && isStep3Valid.value);
 
 const isLocked = ref(false);
 const currentScreen = ref("setup"); // "setup", "matrix", "complementary"
@@ -57,10 +58,9 @@ const entityData = ref({
   alcance: "",
   periodicidad: "",
   version: "1.0",
-  estado: "Activo",
 });
 
-const procedureHeader = ref({ objetivos: "", alcance: "", periodicidad: "", estado_version: "Borrador" });
+const procedureHeader = ref({ objetivos: "", alcance: "", periodicidad: "" });
 
 const resourceMode = ref("create");
 const resourceType = ref("");
@@ -74,121 +74,190 @@ const resourceData = ref({
 
 const snackbar = ref({ show: false, text: "", color: "success" });
 
-// --- TIMERS Y COLA DE AUTO-GUARDADO ---
-let debounceTimer = null;
-let pendingSaveFn = null;
+// --- AUTO-GUARDADO ---
+// Una cola por cosa que se guarda (cabecera, cargo responsable, unidades):
+// cambiar el cargo ya no cancela el guardado pendiente de la cabecera.
+// Mientras se cargan datos (selección/hidratación) los watchers no guardan;
+// y cada función compara con lo guardado y no envía nada si no hay cambios.
+const hydrating = ref(false);
+const withoutAutoSave = async (fn) => {
+  hydrating.value = true;
+  try {
+    await fn();
+  } finally {
+    await nextTick();
+    hydrating.value = false;
+  }
+};
 
-// --- LÓGICA DE AUTO-GUARDADO TRANSPARENTE ---
-const triggerAutoSave = (saveFn, delay = 1000) => {
-  pendingSaveFn = saveFn;
-  if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(async () => {
-    if (isSaving.value) {
-      // Si hay una petición en vuelo, reintentar en 300ms sin perder la función pendiente
-      triggerAutoSave(pendingSaveFn, 300);
-      return;
+function createAutoSaver(saveFn) {
+  let timer = null;
+  let inFlight = null;
+  let pending = false;
+
+  const run = async () => {
+    if (inFlight) {
+      pending = true;
+      return inFlight;
     }
-    const fn = pendingSaveFn;
-    pendingSaveFn = null;
-    if (fn) {
+    inFlight = (async () => {
       try {
-        await fn(true);
-      } catch (e) {
-        console.error("Auto-save failed:", e);
+        do {
+          pending = false;
+          await saveFn();
+        } while (pending);
+      } finally {
+        inFlight = null;
       }
-    }
-  }, delay);
+    })();
+    return inFlight;
+  };
+
+  return {
+    schedule(delay) {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        run().catch(() => {}); // el error ya se mostró en saveFn
+      }, delay);
+    },
+    /** Guarda ya lo pendiente; propaga el error si falla. */
+    async flush() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+        return run();
+      }
+      if (inFlight) {
+        await inFlight;
+        if (pending) return run();
+      }
+    },
+    cancel() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    },
+  };
+}
+
+const markSaved = () => {
+  lastSaved.value = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+const notifyError = (prefix, e) => {
+  snackbar.value = { show: true, text: `${prefix}: ${apiErrorMessage(e)}`, color: "error" };
 };
 
 // --- FUNCIONES DE PERSISTENCIA ---
 
-const saveCargoRelation = async (silent = false) => {
+const saveCargoRelation = async () => {
   if (!selectedProceso.value || !selectedCargo.value) return;
+  const existing = mppStore.cargoProcesos.find((cp) => cp.es_responsable_principal);
+  const actual = existing ? Number(existing.cargo?.id_cargo || existing.id_cargo) : null;
+  if (actual === Number(selectedCargo.value)) return;
   try {
     isSaving.value = true;
-    const existing = mppStore.cargoProcesos.find((cp) => cp.es_responsable_principal);
-    if (existing) {
-      await mppStore.updateCargoProceso(existing.id, {
-        id_cargo: Number(selectedCargo.value),
-        id_proceso: Number(selectedProceso.value),
-        es_responsable_principal: true,
-      });
-    } else {
-      await mppStore.saveCargoProceso({
-        id_cargo: Number(selectedCargo.value),
-        id_proceso: Number(selectedProceso.value),
-        es_responsable_principal: true,
-      });
-    }
-    await mppStore.fetchCargoProcesos(selectedProceso.value);
-    lastSaved.value = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  } catch (e) {
-    if (!silent) snackbar.value = { show: true, text: "ERROR CARGO", color: "error" };
-    throw e;
-  } finally {
-    isSaving.value = false;
-  }
-};
-
-const saveProcessUnits = async (silent = false) => {
-  if (!selectedProceso.value) return;
-  try {
-    isSaving.value = true;
-    await mppStore.updateProceso(selectedProceso.value, {
-      id_unidades: entityData.value.id_unidades.map((id) => Number(id)),
-    });
-    await mppStore.fetchProcesos();
-    lastSaved.value = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  } catch (e) {
-    if (!silent) snackbar.value = { show: true, text: "ERROR UNIDADES", color: "error" };
-    throw e;
-  } finally {
-    isSaving.value = false;
-  }
-};
-
-const saveProcedureHeader = async (silent = false) => {
-  if (!selectedProcedimiento.value) return;
-  try {
-    isSaving.value = true;
-    const procedureId = Number(selectedProcedimiento.value);
-    const payload = {
-      ...procedureHeader.value,
-      estado: procedureHeader.value.estado_version || "Borrador"
+    const data = {
+      id_cargo: Number(selectedCargo.value),
+      id_proceso: Number(selectedProceso.value),
+      es_responsable_principal: true,
     };
-    const updates = [mppStore.updateProcedimiento(procedureId, payload)];
-
-    if (selectedNormativa.value) {
-      const nId = typeof selectedNormativa.value === "object" ? selectedNormativa.value.id_normativa || selectedNormativa.value.id : Number(selectedNormativa.value);
-      if (nId) {
-        // Desvincular este procedimiento de cualquier otra normativa previa
-        const prevNormativas = mppStore.normativas.filter(
-          (n) => n.id_normativa !== nId && n.procedimientos?.some((p) => p.id_procedimiento === procedureId)
-        );
-        for (const prev of prevNormativas) {
-          const remainingProcIds = (prev.procedimientos || [])
-            .map((p) => p.id_procedimiento)
-            .filter((pId) => pId !== procedureId);
-          updates.push(mppStore.updateNormativa(prev.id_normativa, { id_procedimientos: remainingProcIds }));
-        }
-
-        // Vincular a la nueva normativa sin sobreescribir otros procedimientos que ya tenga
-        const targetNormativa = mppStore.normativas.find((n) => n.id_normativa === nId);
-        const currentProcIds = (targetNormativa?.procedimientos || []).map((p) => p.id_procedimiento);
-        const newProcIds = Array.from(new Set([...currentProcIds, procedureId]));
-        updates.push(mppStore.updateNormativa(nId, { id_procedimientos: newProcIds }));
-      }
-    }
-
-    await Promise.all(updates);
-    await Promise.all([mppStore.fetchProcedimientos(selectedProceso.value), mppStore.fetchNormativas()]);
-    lastSaved.value = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (existing) await mppStore.updateCargoProceso(existing.id, data);
+    else await mppStore.saveCargoProceso(data);
+    await mppStore.fetchCargoProcesos(selectedProceso.value);
+    markSaved();
   } catch (e) {
-    if (!silent) snackbar.value = { show: true, text: "ERROR GUARDADO", color: "error" };
+    notifyError("Error al guardar el cargo responsable", e);
+    throw e;
   } finally {
     isSaving.value = false;
   }
 };
+
+const sameIds = (a, b) => {
+  const x = [...new Set((a || []).map(Number))].sort((m, n) => m - n);
+  const y = [...new Set((b || []).map(Number))].sort((m, n) => m - n);
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+};
+
+const saveProcessUnits = async () => {
+  if (!selectedProceso.value) return;
+  const proceso = mppStore.procesos.find((p) => p.id_proceso === selectedProceso.value);
+  const actuales = (proceso?.unidades || []).map((u) => u.id_unidad);
+  const nuevas = entityData.value.id_unidades.map((id) => Number(id));
+  if (sameIds(actuales, nuevas)) return;
+  try {
+    isSaving.value = true;
+    await mppStore.updateProceso(selectedProceso.value, { id_unidades: nuevas });
+    await mppStore.fetchProcesos();
+    markSaved();
+  } catch (e) {
+    notifyError("Error al guardar las unidades del proceso", e);
+    throw e;
+  } finally {
+    isSaving.value = false;
+  }
+};
+
+const normativaId = (val) =>
+  val && typeof val === "object" ? Number(val.id_normativa || val.id) : val ? Number(val) : null;
+
+const normativaVinculada = (procedureId) =>
+  mppStore.normativas.find((n) => n.procedimientos?.some((p) => p.id_procedimiento === procedureId)) || null;
+
+const HEADER_FIELDS = ["objetivos", "alcance", "periodicidad"];
+
+const saveProcedureHeader = async () => {
+  if (!selectedProcedimiento.value) return;
+  const procedureId = Number(selectedProcedimiento.value);
+  const proc = mppStore.procedimientos.find((p) => p.id_procedimiento === procedureId);
+  if (!proc) return;
+
+  // Solo los campos que cambiaron (el estado nunca viaja aquí).
+  const cambios = {};
+  HEADER_FIELDS.forEach((k) => {
+    if ((procedureHeader.value[k] || "") !== (proc[k] || "")) cambios[k] = procedureHeader.value[k];
+  });
+  const nId = normativaId(selectedNormativa.value);
+  const previa = normativaVinculada(procedureId);
+  const cambiaNormativa = nId && nId !== previa?.id_normativa;
+  if (!Object.keys(cambios).length && !cambiaNormativa) return;
+
+  try {
+    isSaving.value = true;
+    if (Object.keys(cambios).length) {
+      await mppStore.updateProcedimiento(procedureId, cambios);
+    }
+    if (cambiaNormativa) {
+      // Desvincular este procedimiento de las otras normativas...
+      const prevNormativas = mppStore.normativas.filter(
+        (n) => n.id_normativa !== nId && n.procedimientos?.some((p) => p.id_procedimiento === procedureId)
+      );
+      for (const prev of prevNormativas) {
+        const remainingProcIds = (prev.procedimientos || [])
+          .map((p) => p.id_procedimiento)
+          .filter((pId) => pId !== procedureId);
+        await mppStore.updateNormativa(prev.id_normativa, { id_procedimientos: remainingProcIds });
+      }
+      // ...y vincularlo a la nueva sin quitarle sus otros procedimientos.
+      const targetNormativa = mppStore.normativas.find((n) => n.id_normativa === nId);
+      const currentProcIds = (targetNormativa?.procedimientos || []).map((p) => p.id_procedimiento);
+      const newProcIds = Array.from(new Set([...currentProcIds, procedureId]));
+      await mppStore.updateNormativa(nId, { id_procedimientos: newProcIds });
+      await mppStore.fetchNormativas();
+    }
+    markSaved();
+  } catch (e) {
+    notifyError("Error al guardar la cabecera", e);
+    throw e;
+  } finally {
+    isSaving.value = false;
+  }
+};
+
+const headerSaver = createAutoSaver(saveProcedureHeader);
+const cargoSaver = createAutoSaver(saveCargoRelation);
+const unitsSaver = createAutoSaver(saveProcessUnits);
+const flushAll = () => Promise.all([headerSaver.flush(), cargoSaver.flush(), unitsSaver.flush()]);
 
 const handleFullSync = async () => {
   try {
@@ -206,15 +275,16 @@ const handleFullSync = async () => {
 const confirmEstructura = async () => {
   if (!selectedProcedimiento.value) return;
   try {
-    isSaving.value = true;
-    await Promise.all([saveProcedureHeader(true), saveCargoRelation(true), saveProcessUnits(true)]);
+    // Lo pendiente se guarda antes de abrir la matriz; si algo falla, no se avanza.
+    if (!headerSoloLectura.value) {
+      await flushAll();
+      await Promise.all([saveProcedureHeader(), saveCargoRelation(), saveProcessUnits()]);
+    }
     snackbar.value = { show: true, text: "ESTRUCTURA SINCRONIZADA", color: "primary" };
     isLocked.value = true;
     currentScreen.value = "matrix";
   } catch (e) {
-    snackbar.value = { show: true, text: "ERROR AL INICIAR: " + e.message, color: "error" };
-  } finally {
-    isSaving.value = false;
+    notifyError("No se pudo guardar la estructura; corrija el error antes de continuar", e);
   }
 };
 
@@ -234,51 +304,74 @@ const filteredCargos = computed(() => {
   );
 });
 
-// ... resto de watchers ...
-watch(selectedProcedimiento, async (id) => {
-  if (id) {
+const loadProcedureHeader = (id) =>
+  withoutAutoSave(async () => {
     const proc = mppStore.procedimientos.find((p) => p.id_procedimiento === id);
-    if (proc) {
-      procedureHeader.value = { 
-        objetivos: proc.objetivos || "", 
-        alcance: proc.alcance || "", 
-        periodicidad: proc.periodicidad || "",
-        estado_version: proc.estado_version || proc.estado || "Borrador"
-      };
-      const linkedNormativa = mppStore.normativas.find((n) => n.procedimientos?.some((p) => p.id_procedimiento === id));
-      selectedNormativa.value = linkedNormativa ? linkedNormativa.id_normativa : null;
-    }
-    await mppStore.fetchOperaciones();
-  }
+    if (!proc) return;
+    procedureHeader.value = {
+      objetivos: proc.objetivos || "",
+      alcance: proc.alcance || "",
+      periodicidad: proc.periodicidad || "",
+    };
+    selectedNormativa.value = normativaVinculada(id)?.id_normativa ?? null;
+  });
+
+watch(selectedProcedimiento, async (id, oldId) => {
+  // Lo pendiente del procedimiento anterior se guarda antes de cambiar.
+  if (oldId) await headerSaver.flush().catch(() => {});
+  if (id) await loadProcedureHeader(id);
 });
 
-watch(() => procedureHeader.value, () => { if (selectedProcedimiento.value) triggerAutoSave(saveProcedureHeader, 1500); }, { deep: true });
-watch(selectedNormativa, (newVal, oldVal) => { if (selectedProcedimiento.value && newVal !== oldVal) triggerAutoSave(saveProcedureHeader, 300); });
-watch(selectedCargo, (newVal) => { if (selectedProceso.value) triggerAutoSave(saveCargoRelation, 400); });
-watch(() => entityData.value.id_unidades, (newVal) => { if (selectedProceso.value) triggerAutoSave(saveProcessUnits, 600); }, { deep: true });
+watch(() => procedureHeader.value, () => {
+  if (selectedProcedimiento.value && !hydrating.value && !headerSoloLectura.value) headerSaver.schedule(1500);
+}, { deep: true });
+watch(selectedNormativa, (newVal, oldVal) => {
+  if (selectedProcedimiento.value && newVal !== oldVal && !hydrating.value && !headerSoloLectura.value) headerSaver.schedule(300);
+});
+watch(selectedCargo, () => {
+  if (selectedProceso.value && !hydrating.value) cargoSaver.schedule(400);
+});
+watch(() => entityData.value.id_unidades, () => {
+  if (selectedProceso.value && !hydrating.value) unitsSaver.schedule(600);
+}, { deep: true });
 
-watch(selectedProceso, async (v) => {
-  if (!isLocked.value) {
+// Cambiar de proceso deprisa: solo la última selección aplica sus datos.
+let procesoChangeId = 0;
+/** Carga en curso del proceso seleccionado (onMounted la espera). */
+let procesoLoading = Promise.resolve();
+watch(selectedProceso, (v, oldV) => {
+  if (isLocked.value) return;
+  procesoLoading = cargarProceso(v, oldV);
+});
+
+const cargarProceso = async (v, oldV) => {
+  const changeId = ++procesoChangeId;
+  if (oldV) await flushAll().catch(() => {});
+  await withoutAutoSave(async () => {
     selectedProcedimiento.value = null;
     selectedCargo.value = null;
-    if (v) {
+    if (!v) return;
+    try {
       await Promise.all([
         mppStore.fetchProcedimientos(v),
         mppStore.fetchCargoProcesos(v)
       ]);
-      
-      // Auto-seleccionar el responsable principal guardado en DB
-      const responsible = mppStore.cargoProcesos.find(cp => cp.es_responsable_principal);
-      if (responsible) {
-          selectedCargo.value = responsible.cargo?.id_cargo || responsible.id_cargo;
-      }
-
-      const proceso = mppStore.procesos.find((p) => p.id_proceso === v);
-      if (proceso && proceso.unidades) entityData.value.id_unidades = proceso.unidades.map((u) => u.id_unidad);
-      else entityData.value.id_unidades = [];
+    } catch (e) {
+      if (changeId === procesoChangeId) notifyError("Error al cargar el proceso", e);
+      return;
     }
-  }
-});
+    if (changeId !== procesoChangeId) return;
+
+    // Auto-seleccionar el responsable principal guardado en DB
+    const responsible = mppStore.cargoProcesos.find(cp => cp.es_responsable_principal);
+    if (responsible) {
+      selectedCargo.value = responsible.cargo?.id_cargo || responsible.id_cargo;
+    }
+
+    const proceso = mppStore.procesos.find((p) => p.id_proceso === v);
+    entityData.value.id_unidades = proceso?.unidades ? proceso.unidades.map((u) => u.id_unidad) : [];
+  });
+};
 
 // --- AUXILIARES UI ---
 const getItemTitle = (item) => item?.denominacion || item?.nombre_unidad || item?.nombre || item?.descripcion || "Sin nombre";
@@ -309,44 +402,46 @@ const selectedProcedimientoObj = computed(() => {
   return mppStore.procedimientos.find((p) => p.id_procedimiento === selectedProcedimiento.value) || null;
 });
 
-watch(
-  selectedProcedimientoObj,
-  (proc) => {
-    if (proc && !isSaving.value) {
-      procedureHeader.value = {
-        ...procedureHeader.value,
-        estado_version: proc.estado_version || proc.estado || "Borrador",
-      };
-    }
-  },
-  { deep: true, immediate: true }
-);
-
 const selectedProcedimientoStatus = computed(() => {
   if (!selectedProcedimientoObj.value) return "Borrador";
-  return selectedProcedimientoObj.value.estado_version || selectedProcedimientoObj.value.estado || "Borrador";
+  return selectedProcedimientoObj.value.estado_version || "Borrador";
 });
+
+/** Fuera de Borrador la cabecera no se edita (la API responde 409). */
+const headerSoloLectura = computed(
+  () => !!selectedProcedimientoObj.value && selectedProcedimientoStatus.value !== "Borrador",
+);
 
 const selectedProcedimientoStatusColor = computed(() => {
   const st = selectedProcedimientoStatus.value;
-  if (st === "Aprobado" || st === "Activo") return "success";
+  if (st === "Aprobado") return "success";
   if (st === "En revisión") return "info";
   if (st === "Borrador") return "warning";
   return "grey";
 });
 
 const getProcedimientoProps = (item) => {
-  const st = item.estado_version || item.estado || "Borrador";
+  const st = item.estado_version || "Borrador";
   return {
     subtitle: `v${item.version || "1.0"} • Estado: ${st}`,
-    class: st === "Obsoleto" || item.estado === "Inactivo" ? "text-slate-500 bg-slate-50" : ""
   };
 };
 
-const isProcedimientoInactivo = computed(() => {
-  const st = selectedProcedimientoStatus.value;
-  return st === "Obsoleto" || mppStore.procedimientos.find((p) => p.id_procedimiento === selectedProcedimiento.value)?.estado === "Inactivo";
-});
+const onEstadoCambiado = (proc) => {
+  snackbar.value = { show: true, text: `Estado actualizado a '${proc?.estado_version}'`, color: "success" };
+};
+const onEstadoError = (msg) => {
+  snackbar.value = { show: true, text: msg, color: "error" };
+};
+/** Antes de cambiar de estado se guarda la cabecera pendiente. */
+const beforeEstadoChange = async () => {
+  try {
+    await headerSaver.flush();
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 // --- DIÁLOGOS CRUD (ENTIDADES) ---
 const openDialog = async (type, mode = "create") => {
@@ -420,7 +515,7 @@ const handleSaveEntity = async (formData) => {
     showEntityDialog.value = false;
     snackbar.value = { show: true, text: "GUARDADO CORRECTAMENTE", color: "success" };
   } catch (e) {
-    snackbar.value = { show: true, text: "ERROR AL GUARDAR", color: "error" };
+    notifyError("Error al guardar", e);
   } finally {
     isSaving.value = false;
   }
@@ -493,22 +588,24 @@ onMounted(async () => {
   try {
     await mppStore.fetchProcesos();
     await Promise.all([mppStore.fetchUnidades(), mppStore.fetchCargos(), mppStore.fetchNormativas(), mppStore.fetchAcciones()]);
-    
+
     if (route.query.procesoId) {
       selectedProceso.value = Number(route.query.procesoId);
-      await Promise.all([
-        mppStore.fetchProcedimientos(selectedProceso.value),
-        mppStore.fetchCargoProcesos(selectedProceso.value)
-      ]);
+      // El watcher de selectedProceso carga procedimientos y cargos.
+      await nextTick();
+      await procesoLoading;
       if (route.query.procedimientoId) {
         selectedProcedimiento.value = Number(route.query.procedimientoId);
       }
     }
-  } catch (e) { console.error("Error inicial:", e); }
+  } catch (e) {
+    notifyError("Error al cargar los datos iniciales", e);
+  }
 });
 
 onUnmounted(() => {
-  if (debounceTimer) clearTimeout(debounceTimer);
+  // Lo que quede pendiente se envía (sin esperar: la vista ya se cierra).
+  flushAll().catch(() => {});
 });
 </script>
 
@@ -734,6 +831,7 @@ onUnmounted(() => {
                     <v-col cols="12" sm="6" class="pa-0 pr-sm-2">
                       <v-text-field
                         v-model="procedureHeader.periodicidad"
+                        :readonly="headerSoloLectura"
                         label="Periodicidad de Revisión"
                         variant="outlined"
                         density="comfortable"
@@ -744,19 +842,22 @@ onUnmounted(() => {
                       ></v-text-field>
                     </v-col>
                     <v-col cols="12" sm="6" class="pa-0 pl-sm-2">
-                      <v-select
-                        v-model="procedureHeader.estado_version"
-                        :items="ESTADOS_VERSION"
-                        label="Estado de Versión"
-                        variant="outlined"
-                        density="comfortable"
-                        prepend-inner-icon="mdi-label-outline"
-                        :rules="[rules.required]"
-                      ></v-select>
+                      <div class="d-flex align-center ga-2" style="min-height: 56px;">
+                        <span class="text-caption font-weight-bold text-uppercase text-grey-darken-1">Estado de Versión:</span>
+                        <EstadoVersionSelector
+                          v-if="selectedProcedimiento"
+                          :procedimiento-id="Number(selectedProcedimiento)"
+                          :estado="selectedProcedimientoStatus"
+                          :before-change="beforeEstadoChange"
+                          @changed="onEstadoCambiado"
+                          @error="onEstadoError"
+                        />
+                      </div>
                     </v-col>
                     <v-col cols="12" class="pa-0">
                       <EntitySelectWithActions
                         v-model="selectedNormativa"
+                        :disabled="headerSoloLectura"
                         :items="mppStore.normativas"
                         item-title="nombre"
                         item-value="id_normativa"
@@ -773,6 +874,7 @@ onUnmounted(() => {
                     <v-col cols="12" class="pa-0">
                       <v-textarea
                         v-model="procedureHeader.objetivos"
+                        :readonly="headerSoloLectura"
                         label="Objetivo del Procedimiento"
                         variant="outlined"
                         density="comfortable"
@@ -785,6 +887,7 @@ onUnmounted(() => {
                     <v-col cols="12" class="pa-0">
                       <v-textarea
                         v-model="procedureHeader.alcance"
+                        :readonly="headerSoloLectura"
                         label="Alcance del Procedimiento"
                         variant="outlined"
                         density="comfortable"

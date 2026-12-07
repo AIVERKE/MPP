@@ -1,18 +1,26 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
-import axios from "axios";
-import { API_URL } from "@/config/env";
+import http, { setTokenProvider } from "@/api/http";
 
-const LOGIN_URL = `${API_URL}/auth/login`;
 const AUTH_TIMEOUT_MS = 5000;
 
 const MSG_BAD_CREDENTIALS = "Usuario o contraseña incorrectos";
 const MSG_SERVER_DOWN = "El servidor de autenticación no está disponible.";
 
-function withTimeout(ms) {
-  const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), ms);
-  return { signal: controller.signal, clear: () => clearTimeout(id) };
+/** `exp` del JWT en milisegundos, o null si no se puede leer. */
+function tokenExpiry(jwt) {
+  try {
+    const payload = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp } = JSON.parse(atob(payload));
+    return typeof exp === "number" ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isTokenExpired(jwt, now = Date.now()) {
+  const exp = tokenExpiry(jwt);
+  return exp !== null && exp <= now;
 }
 
 export const useAuthStore = defineStore("auth", () => {
@@ -22,9 +30,7 @@ export const useAuthStore = defineStore("auth", () => {
   const user = ref(JSON.parse(localStorage.getItem("user") || "null"));
   const isAuthenticated = computed(() => !!token.value);
 
-  if (token.value) {
-    axios.defaults.headers.common["Authorization"] = `Bearer ${token.value}`;
-  }
+  setTokenProvider(() => token.value);
 
   function formatDisplayName(username, nombre) {
     if (nombre && !nombre.includes("@")) return nombre;
@@ -44,47 +50,41 @@ export const useAuthStore = defineStore("auth", () => {
     return raw.charAt(0).toUpperCase() + raw.slice(1);
   }
 
-  function applySession(data) {
-    token.value = data.access_token;
-    localStorage.setItem("token", token.value);
-
-    const roleNames = (data.user.roles || []).map((r) => r.nombre);
-    const friendlyName = formatDisplayName(data.user.username, data.user.nombre);
+  function setUser(data) {
+    const roleNames = (data.roles || []).map((r) => (typeof r === "string" ? r : r.nombre));
     user.value = {
-      id: data.user.id,
-      username: data.user.username,
-      nombre: friendlyName,
+      id: data.id,
+      username: data.username,
+      nombre: formatDisplayName(data.username, data.nombre),
       roles: roleNames,
       rol: roleNames.length ? roleNames.join(", ") : "Usuario",
     };
     localStorage.setItem("user", JSON.stringify(user.value));
-    axios.defaults.headers.common["Authorization"] = `Bearer ${data.access_token}`;
+  }
+
+  function applySession(data) {
+    token.value = data.access_token;
+    localStorage.setItem("token", token.value);
+    setUser(data.user);
   }
 
   async function login(username, password) {
-    const { signal, clear } = withTimeout(AUTH_TIMEOUT_MS);
     let response;
     try {
-      response = await fetch(LOGIN_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-        signal,
-      });
-    } catch {
+      response = await http.post(
+        "/auth/login",
+        { username, password },
+        { timeout: AUTH_TIMEOUT_MS },
+      );
+    } catch (err) {
+      if (err.response?.status === 401) throw new Error(MSG_BAD_CREDENTIALS);
+      if (err.response?.status === 429) {
+        throw new Error("Demasiados intentos. Espere un momento y vuelva a intentarlo.");
+      }
       throw new Error(MSG_SERVER_DOWN);
-    } finally {
-      clear();
     }
-
-    if (response.ok) {
-      applySession(await response.json());
-      return true;
-    }
-    if (response.status === 401) {
-      throw new Error(MSG_BAD_CREDENTIALS);
-    }
-    throw new Error(MSG_SERVER_DOWN);
+    applySession(response.data);
+    return true;
   }
 
   function logout() {
@@ -92,11 +92,41 @@ export const useAuthStore = defineStore("auth", () => {
     user.value = null;
     localStorage.removeItem("token");
     localStorage.removeItem("user");
-    delete axios.defaults.headers.common["Authorization"];
   }
 
-  function getAuthHeader() {
-    return token.value ? { Authorization: `Bearer ${token.value}` } : {};
+  /**
+   * Comprobación de la sesión guardada al arrancar: un token caducado se
+   * descarta sin llamar a la API; uno vigente se valida con /auth/profile,
+   * que además trae los roles actuales (pueden haber cambiado desde el login).
+   * Si la API no responde se conserva la sesión: la primera petición que
+   * reciba un 401 la cerrará.
+   */
+  let initPromise = null;
+  function init() {
+    if (!initPromise) initPromise = refreshSession();
+    return initPromise;
+  }
+
+  async function refreshSession() {
+    if (!token.value) return;
+    if (isTokenExpired(token.value)) {
+      logout();
+      return;
+    }
+    try {
+      const { data } = await http.get("/auth/profile", {
+        timeout: AUTH_TIMEOUT_MS,
+        skipAuthRedirect: true,
+      });
+      setUser({
+        id: data.userId,
+        username: data.username,
+        nombre: user.value?.nombre,
+        roles: data.roles,
+      });
+    } catch (err) {
+      if (err.response?.status === 401) logout();
+    }
   }
 
   function hasRole(roleName) {
@@ -139,7 +169,7 @@ export const useAuthStore = defineStore("auth", () => {
     user,
     login,
     logout,
-    getAuthHeader,
+    init,
     hasRole,
     canEditMpp,
     isSoloConsultor,

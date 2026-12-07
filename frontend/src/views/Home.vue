@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, computed, watch } from "vue";
 import { useRouter } from "vue-router";
-import axios from "axios";
+import http from "@/api/http";
 import { useAuthStore } from "@/stores/auth";
 import { useMppCoreStore } from "@/stores/mpp_core";
 import { API_URL } from "@/config/env";
@@ -78,9 +78,7 @@ function touchLastVisit() {
 
 const fetchStats = async () => {
   try {
-    const response = await axios.get(`${API_URL}/dashboard/stats`, {
-      headers: authStore.getAuthHeader(),
-    });
+    const response = await http.get(`${API_URL}/dashboard/stats`);
     if (response.data) {
       statsData.value = response.data;
     }
@@ -96,9 +94,9 @@ const fetchPublicados = async () => {
     if (searchQuery.value?.trim()) params.q = searchQuery.value.trim();
     if (filterUnidad.value != null) params.id_unidad = filterUnidad.value;
     if (filterCategoria.value) params.tipo_proceso = filterCategoria.value;
-    const response = await axios.get(
+    const response = await http.get(
       `${API_URL}/procesos/procedimientos`,
-      { headers: authStore.getAuthHeader(), params },
+      { params },
     );
     const list = response.data?.data || response.data || [];
     publicados.value = list.filter((p) =>
@@ -282,7 +280,7 @@ onMounted(async () => {
 
   loadingMpp.value = true;
   try {
-    await Promise.all([fetchStats(), mppStore.fetchProcedimientos()]);
+    await Promise.all([fetchStats(), mppStore.fetchProcedimientos().catch(() => {})]);
   } finally {
     loadingMpp.value = false;
   }

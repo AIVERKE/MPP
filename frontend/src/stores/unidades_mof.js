@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
-import axios from "axios";
+import http from "@/api/http";
 import { MOF_URL, getMof, mofErrorMessage } from "./mof_api";
 
 /**
@@ -49,7 +49,7 @@ export const useAllUnidadesMofStore = defineStore(
             // La pestaña se abre antes del await para que el navegador no la bloquee como popup.
             const tab = window.open("", "_blank");
             try {
-                const response = await axios.get(`${MOF_URL}/unidades/${id}/pdf`, {
+                const response = await http.get(`${MOF_URL}/unidades/${id}/pdf`, {
                     responseType: "blob",
                 });
                 const url = URL.createObjectURL(response.data);

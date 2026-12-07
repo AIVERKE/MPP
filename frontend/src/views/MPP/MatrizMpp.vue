@@ -1,8 +1,10 @@
 ﻿<script setup>
-import { ref, onMounted, onUnmounted, computed, watch, nextTick } from "vue";
+import { ref, onMounted, onUnmounted, onBeforeUnmount, computed, watch, nextTick } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
 import { useDisplay } from "vuetify";
 import { useMppCoreStore } from "@/stores/mpp_core";
-import { ESTADOS_VERSION } from "@/components/dashboard/estados";
+import { apiErrorMessage } from "@/api/http";
+import EstadoVersionSelector from "@/components/mpp/EstadoVersionSelector.vue";
 import { resolveActionVisuals } from "@/utils/actionVisuals";
 import {
   buildFlowConnections,
@@ -108,28 +110,26 @@ const procedimientoEstadoVersion = computed(() => {
   const proc = mppStore.procedimientos.find(
     (p) => Number(p.id_procedimiento) === Number(props.procedimientoId),
   );
-  return proc?.estado_version || proc?.estado || "Borrador";
+  return proc?.estado_version || "Borrador";
 });
 
-const estadoVersionColor = computed(() => {
-  const st = procedimientoEstadoVersion.value;
-  if (st === "Aprobado" || st === "Activo") return "success";
-  if (st === "En revisión") return "info";
-  if (st === "Borrador") return "warning";
-  return "grey";
-});
+/**
+ * Solo un Borrador admite cambios de contenido (la API responde 409 si no):
+ * en otro estado la matriz se muestra pero no se edita ni se guarda.
+ */
+const soloLectura = computed(() => procedimientoEstadoVersion.value !== "Borrador");
 
-const changeEstadoVersion = async (nuevoEstado) => {
-  if (!props.procedimientoId) return;
-  try {
-    snackbar.value = { show: true, text: `Actualizando estado a '${nuevoEstado}'...`, color: "info" };
-    await mppStore.updateProcedimiento(props.procedimientoId, { estado_version: nuevoEstado });
-    await mppStore.fetchProcedimientos(props.procesoId);
-    snackbar.value = { show: true, text: `Estado de versión actualizado a '${nuevoEstado}'`, color: "success" };
-  } catch (err) {
-    console.error("Error al cambiar estado de versión:", err);
-    snackbar.value = { show: true, text: "Error al actualizar el estado de versión", color: "error" };
-  }
+const onEstadoCambiado = async (proc) => {
+  // Antes de salir de Borrador ya se guardó todo (ver beforeEstadoChange).
+  snackbar.value = {
+    show: true,
+    text: `Estado de versión actualizado a '${proc?.estado_version}'`,
+    color: "success",
+  };
+};
+
+const onEstadoError = (msg) => {
+  snackbar.value = { show: true, text: msg, color: "error" };
 };
 
 const procesoNombre = computed(() => {
@@ -170,10 +170,25 @@ const rows = ref([
   },
 ]);
 
-// Lógica de Guardado por Fila (Persistencia Real con IDs y Bloqueo de Concurrencia)
-const savingRows = new Set();
+// --- AUTO-GUARDADO POR FILA ---
+// Cada cambio programa el guardado de su fila (2,5 s de espera). Por fila
+// hay como mucho un guardado en vuelo; si la fila cambia mientras se guarda
+// queda "sucia" y se vuelve a guardar al terminar, así no se pierde nada.
+// Antes de salir (volver, finalizar, cambiar de ruta) se vacía la cola.
 let isUnmounted = false;
 let saveTimeouts = {};
+/** Filas con cambios aún no enviados. */
+const dirtyRows = new Set();
+/** Guardado en vuelo por fila (row.id → Promise). */
+const savePromises = new Map();
+/** Filas quitadas de la tabla: su guardado pendiente se descarta. */
+const removedRows = new Set();
+const pendingCount = ref(0);
+const refreshPending = () => {
+  pendingCount.value = new Set([...dirtyRows, ...savePromises.keys()]).size;
+};
+/** Procedimiento al que pertenecen las filas cargadas. */
+let activeProcedimientoId = props.procedimientoId;
 
 const clearSaveTimeouts = () => {
   Object.values(saveTimeouts).forEach(clearTimeout);
@@ -181,6 +196,7 @@ const clearSaveTimeouts = () => {
 };
 
 const MATRIX_FIELDS_TO_WATCH = [
+  "nro",
   "actividad",
   "tarea",
   "texto_figura",
@@ -196,71 +212,147 @@ const MATRIX_FIELDS_TO_WATCH = [
   "plazo",
 ];
 
+const rowIsEmpty = (row) =>
+  !row.actividad &&
+  !row.tarea &&
+  !row.accionId &&
+  !row.responsableCargoId &&
+  !row.riesgo &&
+  !row.control &&
+  !row.requisitos;
+
+/** Un intento de guardado de la fila. Devuelve true si quedó guardada. */
 const saveMatrixRow = async (row) => {
-  if (isUnmounted) return;
-  if (!props.procedimientoId || savingRows.has(row.id)) {
-    return;
+  // Una fila nueva sin contenido no se crea; una ya guardada sí se envía
+  // aunque se haya vaciado (para borrar lo que tenía).
+  if (!activeProcedimientoId || (!row.savedIds?.operacion && rowIsEmpty(row))) {
+    return true;
   }
-
-  // Solo guardar si hay contenido mínimo
-  if (
-    !row.actividad &&
-    !row.tarea &&
-    !row.accionId &&
-    !row.responsableCargoId &&
-    !row.riesgo &&
-    !row.control &&
-    !row.requisitos
-  ) {
-    return;
-  }
-
   try {
-    savingRows.add(row.id);
     row.status = "saving";
-
-    const ids = await mppStore.saveMatrixRow(row, props.procedimientoId);
-    if (isUnmounted) return;
-
-    // Actualización atómica de IDs y estado
-    row.savedIds = ids;
+    row.savedIds = await mppStore.saveMatrixRow(row, activeProcedimientoId);
     row.status = "saved";
-
     lastSaved.value = new Date().toLocaleTimeString();
-
-    // Limpiar el estado de éxito después de 3 segundos
     setTimeout(() => {
-      if (!isUnmounted && row.status === "saved") row.status = "idle";
+      if (row.status === "saved") row.status = "idle";
     }, 3000);
+    return true;
   } catch (e) {
-    if (isUnmounted) return;
     console.error(`Error al sincronizar fila ${row.nro}:`, e);
     row.status = "error";
-    snackbar.value = {
-      show: true,
-      text: `Error al sincronizar fila ${row.nro}`,
-      color: "error",
-    };
-  } finally {
-    savingRows.delete(row.id);
+    if (!isUnmounted) {
+      snackbar.value = {
+        show: true,
+        text: `Fila ${row.nro}: ${apiErrorMessage(e, "error al sincronizar")}`,
+        color: "error",
+      };
+    }
+    return false;
   }
 };
+
+/** Guarda la fila hasta que no queden cambios (o falle). */
+const runSave = (row) => {
+  if (savePromises.has(row.id)) return savePromises.get(row.id);
+  if (!dirtyRows.has(row.id)) return Promise.resolve();
+  const promise = (async () => {
+    try {
+      while (dirtyRows.has(row.id) && !removedRows.has(row.id)) {
+        dirtyRows.delete(row.id);
+        const ok = await saveMatrixRow(row);
+        if (!ok) {
+          dirtyRows.add(row.id); // sigue pendiente: se reintenta al próximo cambio o al salir
+          break;
+        }
+      }
+    } finally {
+      savePromises.delete(row.id);
+      refreshPending();
+    }
+  })();
+  savePromises.set(row.id, promise);
+  refreshPending();
+  return promise;
+};
+
+const scheduleSave = (row, delay = 2500) => {
+  if (soloLectura.value) return;
+  dirtyRows.add(row.id);
+  refreshPending();
+  if (saveTimeouts[row.id]) clearTimeout(saveTimeouts[row.id]);
+  saveTimeouts[row.id] = setTimeout(() => {
+    delete saveTimeouts[row.id];
+    runSave(row);
+  }, delay);
+};
+
+/**
+ * Envía ya todos los cambios pendientes y espera a que terminen.
+ * Devuelve true si no queda nada sin guardar.
+ */
+const flushPendingSaves = async () => {
+  clearSaveTimeouts();
+  const pendientes = rows.value.filter(
+    (r) => dirtyRows.has(r.id) || savePromises.has(r.id),
+  );
+  await Promise.all(pendientes.map((r) => runSave(r)));
+  return !rows.value.some((r) => dirtyRows.has(r.id));
+};
+
+const hasPendingChanges = () => dirtyRows.size > 0 || savePromises.size > 0;
+
+/** Vacía la cola antes de salir; si algo falló, pregunta. */
+const confirmLeave = async () => {
+  if (!hasPendingChanges()) return true;
+  isSaving.value = true;
+  try {
+    const ok = await flushPendingSaves();
+    return (
+      ok ||
+      confirm(
+        "Hay filas que no se pudieron guardar (marcadas en rojo). Si sale ahora, se perderán esos cambios. ¿Salir igualmente?",
+      )
+    );
+  } finally {
+    isSaving.value = false;
+  }
+};
+
+const goBack = async () => {
+  if (await confirmLeave()) emit("back");
+};
+
+const goFinalize = async () => {
+  if (await confirmLeave()) emit("finalize");
+};
+
+onBeforeRouteLeave(async () => {
+  return await confirmLeave();
+});
+
+const handleBeforeUnload = (event) => {
+  if (!hasPendingChanges()) return;
+  flushPendingSaves();
+  event.preventDefault();
+  event.returnValue = "";
+};
+
+/** Antes de cambiar de estado se guarda todo: tras salir de Borrador la API rechaza cambios. */
+const beforeEstadoChange = () => flushPendingSaves();
 
 // Auto-guardado: snapshot de campos concretos (sin JSON clone profundo)
 watch(
   () =>
     rows.value.map((row) => ({
       id: row.id,
-      nro: row.nro,
       ...Object.fromEntries(MATRIX_FIELDS_TO_WATCH.map((f) => [f, row[f]])),
     })),
   (newRows, oldRows) => {
-    if (isHydrating.value || isUnmounted) return;
+    if (isHydrating.value || isUnmounted || soloLectura.value) return;
 
-    newRows.forEach((row, index) => {
+    newRows.forEach((row) => {
       const oldRow = oldRows?.find((r) => r.id === row.id);
-      const originalRow =
-        rows.value.find((r) => r.id === row.id) ?? rows.value[index];
+      const originalRow = rows.value.find((r) => r.id === row.id);
       if (!originalRow) return;
 
       const changedField = oldRow
@@ -277,25 +369,24 @@ watch(
         );
       }
 
-      if (saveTimeouts[row.id]) clearTimeout(saveTimeouts[row.id]);
-      saveTimeouts[row.id] = setTimeout(() => {
-        if (isUnmounted) return;
-        saveMatrixRow(originalRow);
-      }, 2500);
+      scheduleSave(originalRow);
     });
   },
 );
 
 watch(
   () => props.procedimientoId,
-  () => {
-    clearSaveTimeouts();
+  async (nuevo) => {
+    // Las filas cargadas son del procedimiento anterior: se guardan con su id.
+    await flushPendingSaves();
+    activeProcedimientoId = nuevo;
   },
 );
 
 // Función para manejar el clic en la celda del carril (Asignar Responsable y Guardar)
 // Se guarda cargo + unidad: un mismo cargo puede existir en varias unidades.
 const handleCellClick = (row, cargo) => {
+  if (soloLectura.value) return;
   if (rowLaneKey(row) === cargo.laneKey) {
     // Ya es el responsable en este carril: quitar (toggle)
     row.responsableCargoId = null;
@@ -422,6 +513,7 @@ const activeUnitCargos = computed(() => {
 
 // --- ACCIONES DE LA MATRIZ ---
 const addRow = () => {
+  if (soloLectura.value) return;
   rows.value.push({
     id: Date.now().toString(),
     nro: rows.value.length + 1,
@@ -452,29 +544,42 @@ const addRow = () => {
 };
 
 const removeRow = async (index) => {
+  if (soloLectura.value) return;
   const row = rows.value[index];
-  
-  // Si la fila tiene IDs guardados, borrar físicamente en el backend
-  if (row.savedIds && row.savedIds.operacion) {
-    try {
-      const confirmDelete = confirm(`¿Estás seguro de eliminar físicamente la fila ${row.nro} y todos sus datos vinculados?`);
-      if (!confirmDelete) return;
+  const guardadaOEnCurso = row.savedIds?.operacion || savePromises.has(row.id);
+  if (
+    guardadaOEnCurso &&
+    !confirm(`¿Estás seguro de eliminar la fila ${row.nro} y todos sus datos vinculados?`)
+  ) {
+    return;
+  }
 
-      console.log(`[MatrixUI] Solicitando eliminación física de fila ${row.nro}...`);
-      row.status = "saving"; // Mostrar spinner mientras borra
-      
-      await mppStore.deleteMatrixRow(row.savedIds);
-      
+  // Descartar el guardado pendiente; si hay uno en vuelo, esperarlo para
+  // conocer el id de la operación recién creada y poder borrarla.
+  if (saveTimeouts[row.id]) {
+    clearTimeout(saveTimeouts[row.id]);
+    delete saveTimeouts[row.id];
+  }
+  removedRows.add(row.id);
+  dirtyRows.delete(row.id);
+  if (savePromises.has(row.id)) await savePromises.get(row.id);
+  refreshPending();
+
+  if (row.savedIds?.operacion) {
+    try {
+      row.status = "saving";
+      await mppStore.deleteMatrixRow(row.savedIds, activeProcedimientoId);
       snackbar.value = {
         show: true,
-        text: `Fila ${row.nro} eliminada físicamente de la base de datos`,
+        text: `Fila ${row.nro} eliminada`,
         color: "success",
       };
     } catch (e) {
       console.error(`[MatrixUI] Error eliminando fila ${row.nro}:`, e);
+      removedRows.delete(row.id);
       snackbar.value = {
         show: true,
-        text: `Error al borrar fila ${row.nro} en el servidor`,
+        text: `Fila ${row.nro}: ${apiErrorMessage(e, "error al borrar en el servidor")}`,
         color: "error",
       };
       row.status = "error";
@@ -862,6 +967,7 @@ const openCondicionPanel = async (row) => {
 };
 
 const saveCondicionPanel = async () => {
+  if (soloLectura.value) return;
   const row = condicionRow.value;
   const tareaId = row?.savedIds?.tarea ? Number(row.savedIds.tarea) : null;
   if (!tareaId) {
@@ -927,6 +1033,7 @@ const saveCondicionPanel = async () => {
 };
 
 const deleteCondicionPanel = async () => {
+  if (soloLectura.value) return;
   const tareaId = condicionRow.value?.savedIds?.tarea
     ? Number(condicionRow.value.savedIds.tarea)
     : null;
@@ -1227,6 +1334,7 @@ const toggleCargo = async (cId, targetUnitId = null) => {
 
 onMounted(async () => {
   clearSaveTimeouts();
+  activeProcedimientoId = props.procedimientoId;
   isHydrating.value = true; // ACTIVAR ESCUDO
   try {
     if (!mppStore.unidades.length) await mppStore.fetchUnidades();
@@ -1334,6 +1442,7 @@ const handleResize = () => {
 
 onMounted(() => {
   window.addEventListener("resize", handleResize);
+  window.addEventListener("beforeunload", handleBeforeUnload);
 
   nextTick(() => {
     if (typeof ResizeObserver !== "undefined") {
@@ -1380,10 +1489,16 @@ const updatePreviewObserver = () => {
   nodes.forEach((n) => previewResizeObserver.observe(n));
 };
 
+onBeforeUnmount(() => {
+  // Si se desmonta sin pasar por goBack/goFinalize (p. ej. el padre cambia
+  // de pantalla), los cambios pendientes se envían igualmente.
+  if (hasPendingChanges()) flushPendingSaves();
+});
+
 onUnmounted(() => {
   isUnmounted = true;
-  clearSaveTimeouts();
   window.removeEventListener("resize", handleResize);
+  window.removeEventListener("beforeunload", handleBeforeUnload);
   if (editorResizeObserver) editorResizeObserver.disconnect();
   if (previewResizeObserver) previewResizeObserver.disconnect();
 });
@@ -1685,7 +1800,7 @@ watch(
         block
         class="rounded-lg font-weight-bold"
         prepend-icon="mdi-arrow-left"
-        @click="emit('back')"
+        @click="goBack"
       >
         Volver
       </v-btn>
@@ -1704,7 +1819,8 @@ watch(
             color="primary"
             size="small"
             class="rounded-lg"
-            @click="emit('back')"
+            :loading="isSaving"
+            @click="goBack"
             title="Volver a Configuración"
           ></v-btn>
           <v-divider vertical class="my-1"></v-divider>
@@ -1723,23 +1839,24 @@ watch(
         </div>
 
         <div class="d-flex align-center ga-3">
-          <v-chip v-if="lastSaved" size="small" color="success" variant="tonal" class="font-weight-bold text-uppercase">
+          <v-chip v-if="pendingCount" size="small" color="warning" variant="tonal" class="font-weight-bold text-uppercase">
+            <v-icon start size="14">mdi-progress-upload</v-icon>
+            Cambios sin guardar: {{ pendingCount }}
+          </v-chip>
+          <v-chip v-else-if="lastSaved" size="small" color="success" variant="tonal" class="font-weight-bold text-uppercase">
             <v-icon start size="14">mdi-check-circle</v-icon>
             Sincronizado: {{ lastSaved }}
           </v-chip>
 
           <div class="d-flex align-center ga-2">
             <span class="text-caption font-weight-bold text-uppercase text-grey-darken-1">Estado:</span>
-            <v-select
-              :model-value="procedimientoEstadoVersion"
-              :items="ESTADOS_VERSION"
-              density="compact"
-              variant="outlined"
-              hide-details
-              style="min-width: 145px; max-width: 160px;"
-              class="rounded-lg"
-              @update:model-value="changeEstadoVersion"
-            ></v-select>
+            <EstadoVersionSelector
+              :procedimiento-id="Number(procedimientoId)"
+              :estado="procedimientoEstadoVersion"
+              :before-change="beforeEstadoChange"
+              @changed="onEstadoCambiado"
+              @error="onEstadoError"
+            />
           </div>
         </div>
       </div>
@@ -1756,6 +1873,7 @@ watch(
             size="small"
             prepend-icon="mdi-plus"
             class="rounded-lg font-weight-bold text-none shadow-sm"
+            :disabled="soloLectura"
             @click="addRow"
           >
             Agregar Operación
@@ -1802,12 +1920,14 @@ watch(
             size="small"
             prepend-icon="mdi-check-decagram"
             class="rounded-lg font-weight-bold text-none"
-            @click="emit('finalize')"
+            :loading="isSaving"
+            @click="goFinalize"
           >
             Finalizar Flujo
           </v-btn>
 
           <v-chip
+            v-if="!soloLectura"
             size="small"
             color="primary"
             variant="flat"
@@ -1817,6 +1937,20 @@ watch(
           </v-chip>
         </div>
       </div>
+
+      <v-alert
+        v-if="soloLectura"
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mt-3"
+        icon="mdi-lock-outline"
+      >
+        El procedimiento está en estado <strong>{{ procedimientoEstadoVersion }}</strong>: la matriz es de solo lectura.
+        <template v-if="procedimientoEstadoVersion === 'Aprobado' || procedimientoEstadoVersion === 'Renovado'">
+          Para cambiarla, cree una nueva versión desde el historial.
+        </template>
+      </v-alert>
     </v-card>
 
     <!-- ÁREA DE LA MATRIZ CON SCROLL UNIFICADO -->
@@ -1906,6 +2040,7 @@ watch(
             </td>
             <td>
               <textarea
+                :readonly="soloLectura"
                 v-model="row.requisitos"
                 class="cell-textarea"
                 placeholder="..."
@@ -1914,6 +2049,7 @@ watch(
             </td>
             <td class="bg-grey-lighten-4">
               <textarea
+                :readonly="soloLectura"
                 v-model="row.actividad"
                 class="cell-textarea font-weight-bold"
                 placeholder="..."
@@ -1922,6 +2058,7 @@ watch(
             </td>
             <td>
               <textarea
+                :readonly="soloLectura"
                 v-model="row.tarea"
                 class="cell-textarea font-weight-medium"
                 placeholder="Descripción de la tarea..."
@@ -1930,6 +2067,7 @@ watch(
             </td>
             <td>
               <textarea
+                :readonly="soloLectura"
                 v-model="row.referencia"
                 class="cell-textarea"
                 placeholder="..."
@@ -1938,6 +2076,7 @@ watch(
             </td>
             <td>
               <textarea
+                :readonly="soloLectura"
                 v-model="row.riesgo"
                 class="cell-textarea"
                 placeholder="..."
@@ -1946,6 +2085,7 @@ watch(
             </td>
             <td>
               <textarea
+                :readonly="soloLectura"
                 v-model="row.control"
                 class="cell-textarea"
                 placeholder="..."
@@ -1954,6 +2094,7 @@ watch(
             </td>
             <td>
               <textarea
+                :readonly="soloLectura"
                 v-model="row.salida"
                 class="cell-textarea"
                 placeholder="..."
@@ -1962,6 +2103,7 @@ watch(
             </td>
             <td>
               <input
+                :readonly="soloLectura"
                 type="number"
                 v-model.number="row.plazo"
                 class="cell-input-number text-center"
@@ -1969,6 +2111,7 @@ watch(
             </td>
             <td class="bg-blue-lighten-5">
               <textarea
+                :readonly="soloLectura"
                 v-model="row.solicitante"
                 class="cell-textarea"
                 placeholder="..."
@@ -1996,6 +2139,7 @@ watch(
                     <div class="cell-flow-text-grid">
                       <span class="cell-flow-text-mirror" aria-hidden="true">{{ (row.texto_figura || 'Escribir...') + ' ' }}</span>
                       <textarea
+                        :readonly="soloLectura"
                         v-model="row.texto_figura"
                         class="cell-flow-textarea"
                         placeholder="Escribir..."
@@ -2044,6 +2188,7 @@ watch(
             >
               <v-select
                 v-model="row.accionId"
+                :readonly="soloLectura"
                 :items="mppStore.acciones"
                 item-title="nombre_accion"
                 item-value="id_accion"
@@ -2080,7 +2225,7 @@ watch(
                 color="error"
                 size="x-small"
                 @click="removeRow(index)"
-                :disabled="rows.length === 1"
+                :disabled="rows.length === 1 || soloLectura"
               ></v-btn>
             </td>
           </tr>

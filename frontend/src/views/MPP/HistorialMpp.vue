@@ -73,6 +73,18 @@
       </div>
     </v-card>
 
+        <v-alert
+          v-if="loadError || versionError"
+          type="error"
+          variant="tonal"
+          density="compact"
+          class="mb-3"
+          closable
+          @click:close="loadError = ''; versionError = ''"
+        >
+          {{ versionError || loadError }}
+        </v-alert>
+
         <!-- CARGANDO / LOADING -->
         <v-card
           v-if="loadingGlobal"
@@ -319,21 +331,11 @@
                       <td class="text-center">
                         <v-chip
                           size="x-small"
-                          :color="
-                            getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Aprobado' ||
-                            getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Activo'
-                              ? 'success'
-                              : 'grey'
-                          "
+                          :color="getProcedureStatusColor(grupo.selectedVersionId, grupo.versiones)"
                           variant="tonal"
                           class="font-weight-bold text-uppercase"
                         >
-                          {{
-                            getProcedureStatus(
-                              grupo.selectedVersionId,
-                              grupo.versiones,
-                            ) === 'Aprobado' ? 'Activo' : getProcedureStatus(grupo.selectedVersionId, grupo.versiones)
-                          }}
+                          {{ getProcedureStatus(grupo.selectedVersionId, grupo.versiones) }}
                         </v-chip>
                       </td>
                       <td class="text-center">
@@ -349,20 +351,17 @@
                             Explorar
                           </v-btn>
                           <v-btn
-                            v-if="!isSoloConsultor"
+                            v-if="canEditMpp"
                             size="small"
-                            :color="
-                              getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Aprobado' ||
-                              getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Activo'
-                                ? 'success'
-                                : 'warning'
-                            "
+                            :color="esPublicado(grupo.selectedVersionId, grupo.versiones) ? 'success' : 'warning'"
                             variant="tonal"
+                            :loading="creatingVersionId === grupo.selectedVersionId"
                             :prepend-icon="
-                              getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Aprobado' ||
-                              getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Activo'
+                              esPublicado(grupo.selectedVersionId, grupo.versiones)
                                 ? 'mdi-file-plus-outline'
-                                : 'mdi-pencil'
+                                : getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Borrador'
+                                  ? 'mdi-pencil'
+                                  : 'mdi-eye-outline'
                             "
                             class="rounded-lg text-caption font-weight-bold"
                             @click="
@@ -373,10 +372,11 @@
                             "
                           >
                             {{
-                              getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Aprobado' ||
-                              getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Activo'
+                              esPublicado(grupo.selectedVersionId, grupo.versiones)
                                 ? 'Nueva Versión'
-                                : 'Editar'
+                                : getProcedureStatus(grupo.selectedVersionId, grupo.versiones) === 'Borrador'
+                                  ? 'Editar'
+                                  : 'Abrir'
                             }}
                           </v-btn>
                         </div>
@@ -439,16 +439,6 @@
                 class="font-weight-black uppercase"
               >
                 {{ selectedProcedure.estado_version || "Borrador" }}
-              </v-chip>
-              <v-chip
-                size="x-small"
-                :color="
-                  selectedProcedure.estado === 'Activo' ? 'success' : 'grey'
-                "
-                variant="tonal"
-                class="font-weight-black uppercase"
-              >
-                {{ selectedProcedure.estado || "Activo" }}
               </v-chip>
             </div>
             <h2
@@ -742,9 +732,10 @@
                   </template>
                   <template v-slot:append>
                     <v-btn
-                      v-if="norma.url"
-                      :href="norma.url"
+                      v-if="safeHref(norma.url)"
+                      :href="safeHref(norma.url)"
                       target="_blank"
+                      rel="noopener noreferrer"
                       icon="mdi-open-in-new"
                       variant="tonal"
                       size="small"
@@ -889,6 +880,10 @@
                   indeterminate
                   color="primary"
                 ></v-progress-linear>
+
+                <v-alert v-else-if="flowError" type="error" variant="tonal" density="compact" class="ma-3">
+                  {{ flowError }}
+                </v-alert>
 
                 <div
                   v-else-if="activeFlow.length === 0"
@@ -1132,14 +1127,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
+import { ref, computed, onMounted, onUnmounted, onBeforeUnmount, watch, nextTick } from "vue";
 import { useDisplay } from "vuetify";
 import { useRouter, useRoute } from "vue-router";
 import { useMppCoreStore } from "@/stores/mpp_core";
 import { useAuthStore } from "@/stores/auth";
+import { ESTADOS_VERSION } from "@/components/dashboard/estados";
 import { resolveActionVisuals } from "@/utils/actionVisuals";
 import { buildOrthogonalPath } from "@/utils/flowGeometry";
-import axios from "axios";
+import http, { apiErrorMessage, isCancel } from "@/api/http";
+import { safeHref } from "@/utils/mofHelpers";
 import { toPng } from "html-to-image";
 import { jsPDF } from "jspdf";
 
@@ -1149,11 +1146,11 @@ const mppStore = useMppCoreStore();
 const authStore = useAuthStore();
 const { smAndDown } = useDisplay();
 const isSoloConsultor = computed(() => authStore.isSoloConsultor);
+const canEditMpp = computed(() => authStore.canEditMpp);
 const PUBLICADOS = ["Aprobado", "Renovado"];
 
 const BASE_URL_MPP = mppStore.BASE_URL_MPP;
-const BASE_URL_FLUX = mppStore.BASE_URL_FLUX;
-const BASE_URL_REC = mppStore.BASE_URL_REC;
+const loadError = ref("");
 
 // --- ESTADOS DE UI ---
 const searchQuery = ref("");
@@ -1164,7 +1161,7 @@ const exportingPdf = ref(false);
 const statusFilterItems = computed(() =>
   isSoloConsultor.value
     ? ["Aprobado", "Renovado"]
-    : ["Todos", "Borrador", "En revisión", "Aprobado", "Renovado", "Activo", "Inactivo"],
+    : ["Todos", ...ESTADOS_VERSION],
 );
 const unidadFilterItems = computed(() => {
   const items = [{ title: "Todas las unidades", value: null }];
@@ -1197,31 +1194,51 @@ const diagramContainer = ref(null);
 const scrollWrapper = ref(null);
 
 // --- CARGA DE DATOS ---
+// Cada búsqueda cancela la anterior: una respuesta lenta de una búsqueda
+// vieja no puede pisar los resultados de la actual.
+let procedimientosController = null;
 const fetchAllProcedimientos = async () => {
+  procedimientosController?.abort();
+  const controller = new AbortController();
+  procedimientosController = controller;
   try {
     const params = {};
     if (searchQuery.value?.trim()) params.q = searchQuery.value.trim();
     if (unidadFilter.value != null) params.id_unidad = unidadFilter.value;
     if (categoriaFilter.value) params.tipo_proceso = categoriaFilter.value;
-    const response = await axios.get(`${BASE_URL_MPP}/procedimientos`, { params });
+    const response = await http.get(`${BASE_URL_MPP}/procedimientos`, {
+      params,
+      signal: controller.signal,
+    });
     let list = response.data.data || response.data || [];
     if (isSoloConsultor.value) {
       list = list.filter((p) => PUBLICADOS.includes(p.estado_version));
     }
     allProcedimientos.value = list;
+    loadError.value = "";
   } catch (err) {
+    if (isCancel(err)) return;
     console.error("Error al cargar todos los procedimientos:", err);
+    loadError.value = apiErrorMessage(err, "No se pudieron cargar los procedimientos");
+  } finally {
+    if (procedimientosController === controller) procedimientosController = null;
   }
 };
 
-watch([searchQuery, unidadFilter, categoriaFilter], async () => {
+let searchTimer = null;
+watch([searchQuery, unidadFilter, categoriaFilter], () => {
   if (loadingGlobal.value) return;
-  await fetchAllProcedimientos();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(fetchAllProcedimientos, 300);
+});
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer);
+  procedimientosController?.abort();
 });
 
 const fetchAllCargoProcesos = async () => {
   try {
-    const response = await axios.get(`${BASE_URL_MPP}/cargo-procesos`);
+    const response = await http.get(`${BASE_URL_MPP}/cargo-procesos`);
     allCargoProcesos.value = response.data.data || response.data || [];
   } catch (err) {
     console.error("Error al cargar cargo-procesos:", err);
@@ -1231,7 +1248,7 @@ const fetchAllCargoProcesos = async () => {
 const fetchVersionHistory = async (procId) => {
   versionHistoryLoading.value = true;
   try {
-    const response = await axios.get(
+    const response = await http.get(
       `${BASE_URL_MPP}/procedimientos/${procId}/versiones`,
     );
     const payload = response.data?.data ?? response.data;
@@ -1249,115 +1266,40 @@ const formatAuditDate = (dateValue) => {
   return new Date(dateValue).toLocaleString();
 };
 
+const flowError = ref("");
 const loadProcedureFlow = async (procId) => {
   if (procedureFlows.value[procId]) return;
   drawerFlowLoading.value = true;
+  flowError.value = "";
   try {
-    const [opRes, actRes, tarRes, cargoRes, riesgosRes, controlesRes, reqRes] =
-      await Promise.all([
-        axios.get(`${BASE_URL_FLUX}/operaciones`, { params: { id_procedimiento: procId } }).catch(() => ({ data: [] })),
-        axios.get(`${BASE_URL_FLUX}/actividades`).catch(() => ({ data: [] })),
-        axios.get(`${BASE_URL_FLUX}/tareas`).catch(() => ({ data: [] })),
-        axios.get(`${BASE_URL_FLUX}/operacion-cargos`).catch(() => ({ data: [] })),
-        axios.get(`${BASE_URL_REC}/riesgos`).catch(() => ({ data: [] })),
-        axios.get(`${BASE_URL_REC}/controles`).catch(() => ({ data: [] })),
-        axios.get(`${BASE_URL_REC}/requisitos`).catch(() => ({ data: [] })),
-      ]);
-
-    const getData = (res) => {
-      const raw = res.data?.data || res.data || [];
-      return Array.isArray(raw) ? raw : [];
-    };
-
-    const allActs = getData(actRes);
-    const allTasks = getData(tarRes);
-    const allOpCargos = getData(cargoRes);
-    const allRiesgos = getData(riesgosRes);
-    const allControles = getData(controlesRes);
-    const allReqs = getData(reqRes);
-
-    const matrixOps = getData(opRes).filter((op) => {
-      const opProcId =
-        op.id_procedimiento ||
-        (op.procedimiento &&
-          (op.procedimiento.id_procedimiento || op.procedimiento.id));
-      return Number(opProcId) === Number(procId);
-    });
-
-    const mappedRows = matrixOps.map((op) => {
-      const idOp = Number(op.id_operaciones || op.id);
-      const getOpId = (item) =>
-        Number(
-          item?.id_operacion ||
-            item?.operacion?.id_operaciones ||
-            item?.operacion?.id,
-        );
-      const getActId = (item) =>
-        Number(
-          item?.id_actividad ||
-            item?.actividad?.id_actividad ||
-            item?.actividad?.id,
-        );
-
-      const actividad =
-        allActs.find(
-          (a) =>
-            Number(a.id_operaciones || a.operacion?.id_operaciones) === idOp,
-        ) || {};
-      const idAct = Number(actividad.id_actividad || actividad.id);
-
-      const tarea = idAct
-        ? allTasks.find((t) => getActId(t) === idAct) || {}
-        : {};
-      const responsable =
-        allOpCargos.find(
-          (oc) =>
-            getOpId(oc) === idOp && oc.tipo_participacion === "Responsable",
-        ) || {};
-      const riesgo = allRiesgos.find((r) => getOpId(r) === idOp) || {};
-      const control = allControles.find((c) => getOpId(c) === idOp) || {};
-      const todosReqs = allReqs.filter((req) => getOpId(req) === idOp);
-      const reqEntrada =
-        todosReqs.find(
-          (req) => !req.tipo_entrada || req.tipo_entrada === "entrada",
-        ) || {};
-
-      let respCargoName = "-";
-      let respCargoId = null;
-      if (responsable.cargo) {
-        respCargoName =
-          responsable.cargo.denominacion || responsable.cargo.nombre;
-        respCargoId = responsable.cargo.id_cargo;
-      } else if (responsable.id_cargo) {
-        respCargoId = responsable.id_cargo;
-        const matchingCargo = mppStore.cargos.find(
-          (c) => Number(c.id_cargo) === Number(responsable.id_cargo),
-        );
-        respCargoName = matchingCargo
-          ? matchingCargo.denominacion || matchingCargo.nombre
-          : `Cargo #${responsable.id_cargo}`;
-      }
-
+    // La matriz completa del procedimiento en una sola petición (antes se
+    // descargaban todas las tablas y se filtraba aquí).
+    const filas = await mppStore.fetchMatrixData(procId);
+    const mappedRows = filas.map((f) => {
+      const cargo = f.responsableCargoId
+        ? mppStore.cargos.find((c) => Number(c.id_cargo) === Number(f.responsableCargoId))
+        : null;
       return {
-        nro: op.orden || 1,
-        requisitos: reqEntrada.descripcion || "-",
-        actividad: actividad.descripcion || "-",
-        tarea: tarea.descripcion || "-",
-        responsableCargo: respCargoName,
-        responsableCargoId: respCargoId,
-        responsableUnidadId: responsable.id_unidad || null,
-        accionId:
-          actividad.id_accion || actividad.accion?.id_accion || op.id_accion,
-        texto_figura: tarea.texto_figura || tarea.descripcion || "",
-        riesgo: riesgo.descripcion || "-",
-        control: control.descripcion || "-",
+        nro: f.nro,
+        requisitos: f.requisitos || "-",
+        actividad: f.actividad || "-",
+        tarea: f.tarea || "-",
+        responsableCargo: f.responsableCargoId
+          ? cargo?.denominacion || cargo?.nombre || `Cargo #${f.responsableCargoId}`
+          : "-",
+        responsableCargoId: f.responsableCargoId,
+        responsableUnidadId: f.responsableUnidadId,
+        // La figura sale de la acción de la tarea, como en el editor.
+        accionId: f.accionId,
+        texto_figura: f.texto_figura || "",
+        riesgo: f.riesgo || "-",
+        control: f.control || "-",
       };
     });
-
-    mappedRows.sort((a, b) => a.nro - b.nro);
     procedureFlows.value[procId] = mappedRows;
   } catch (err) {
     console.error("Error al cargar operaciones del flujo:", procId, err);
+    flowError.value = apiErrorMessage(err, "No se pudo cargar el flujo del procedimiento");
   } finally {
     drawerFlowLoading.value = false;
   }
@@ -1731,57 +1673,54 @@ const getProcedureVersionString = (selectedId, versiones) => {
 
 const getProcedureStatus = (selectedId, versiones) => {
   const vObj = versiones.find((v) => v.id_procedimiento === selectedId);
-  return vObj ? (vObj.estado_version || vObj.estado || "Borrador") : "Borrador";
+  return vObj ? (vObj.estado_version || "Borrador") : "Borrador";
 };
+
+const esPublicado = (selectedId, versiones) =>
+  PUBLICADOS.includes(getProcedureStatus(selectedId, versiones));
 
 const getProcedureStatusColor = (selectedId, versiones) => {
   const status = getProcedureStatus(selectedId, versiones);
-  if (status === "Aprobado" || status === "Activo") return "success";
+  if (status === "Aprobado") return "success";
+  if (status === "Renovado") return "info";
   if (status === "En revisión") return "info";
   if (status === "Borrador") return "warning";
   return "grey";
 };
 
+const creatingVersionId = ref(null);
+const versionError = ref("");
+
+/**
+ * Editar un Borrador lo abre; uno publicado (Aprobado/Renovado) no se edita:
+ * la API crea una copia completa en Borrador (cabecera, flujo y recursos)
+ * y se abre esa. En revisión se abre en solo lectura.
+ */
 const handleProcedureEditOrCreateNewVersion = async (selectedId, procesoId) => {
   const proc = allProcedimientos.value.find((p) => p.id_procedimiento === selectedId);
   if (!proc) return;
 
-  const currentStatus = proc.estado_version || proc.estado || "Borrador";
+  const currentStatus = proc.estado_version || "Borrador";
   let targetId = selectedId;
 
-  if (currentStatus === "Aprobado" || currentStatus === "Activo") {
-    const currentVer = proc.version || "1.0";
-    const parts = currentVer.split(".");
-    const nextVer = `${(parseInt(parts[0], 10) || 1) + 1}.0`;
-
+  if (PUBLICADOS.includes(currentStatus)) {
     const confirmNewVersion = confirm(
-      `El procedimiento '${proc.nombre}' (v${currentVer}) está APROBADO.\n\n¿Desea crear la versión v${nextVer} (en estado Borrador) como un nuevo registro para aplicar cambios?`
+      `El procedimiento '${proc.nombre}' (v${proc.version || "1.0"}) está ${currentStatus.toUpperCase()}.\n\n¿Desea crear una nueva versión en Borrador, con una copia de su contenido, para aplicar cambios?`
     );
     if (!confirmNewVersion) return;
 
+    creatingVersionId.value = selectedId;
+    versionError.value = "";
     try {
-      const pProcId = proc.proceso?.id_proceso || proc.id_proceso || procesoId;
-      const baseCode = (proc.codigo || "PROC").replace(/[\s\-_]*v\d+(\.\d+)*$/gi, "").trim();
-      const newProcData = {
-        codigo: `${baseCode}-v${nextVer}`,
-        nombre: proc.nombre,
-        objetivos: proc.objetivos || "",
-        alcance: proc.alcance || "",
-        periodicidad: proc.periodicidad || "",
-        version: nextVer,
-        estado: "Borrador",
-        estado_version: "Borrador",
-        id_proceso: Number(pProcId)
-      };
-
-      const created = await mppStore.saveProcedimiento(newProcData);
-      const newId = created?.id_procedimiento || created?.id;
-      if (newId) {
-        targetId = newId;
-      }
+      const created = await mppStore.crearNuevaVersion(selectedId);
+      targetId = created.id_procedimiento;
       await fetchAllProcedimientos();
     } catch (e) {
       console.error("Error creando nueva versión de procedimiento:", e);
+      versionError.value = apiErrorMessage(e, "No se pudo crear la nueva versión");
+      return;
+    } finally {
+      creatingVersionId.value = null;
     }
   }
 
