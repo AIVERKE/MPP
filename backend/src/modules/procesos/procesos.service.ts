@@ -12,6 +12,7 @@ import { Procedimiento } from './entities/procedimiento.entity';
 import { CargoProceso } from './entities/cargo-proceso.entity';
 import { CreateProcesoDto, UpdateProcesoDto } from './dto/proceso.dto';
 import {
+  CambiarEstadoProcedimientoDto,
   CreateProcedimientoDto,
   UpdateProcedimientoDto,
 } from './dto/procedimiento.dto';
@@ -24,10 +25,7 @@ import { Cargo } from '../estructura-organizacional/entities/cargo.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
 import { VersionesService } from '../versiones/versiones.service';
 import { SeguridadService } from '../seguridad/seguridad.service';
-import {
-  ROLES_MPP,
-  esEstadoPublicado,
-} from '../seguridad/roles.constants';
+import { esEstadoPublicado } from '../seguridad/roles.constants';
 import {
   DestinoAuditado,
   eliminarAuditado,
@@ -35,6 +33,9 @@ import {
 } from '../versiones/persistencia-auditada';
 import { aplicarCambios } from '../../common/aplicar-cambios.util';
 import { borrarFlujoDeProcedimiento } from '../flujo/flujo-cascada';
+import { ProcedimientoAccesoService } from './acceso/procedimiento-acceso.service';
+import { ESTADO_INICIAL, EstadoVersion } from './estado-procedimiento';
+import { copiarProcedimiento } from './nueva-version';
 
 export type ProcedimientosListFilters = {
   q?: string;
@@ -45,6 +46,33 @@ function cloneEntity<T>(entity: T): T {
   return JSON.parse(JSON.stringify(entity));
 }
 
+/** Campos de cabecera que cuentan como contenido (no estado ni versión). */
+const CAMPOS_CONTENIDO = [
+  'id_proceso',
+  'codigo',
+  'nombre',
+  'objetivos',
+  'alcance',
+  'periodicidad',
+] as const;
+
+function mismoValor(a: unknown, b: unknown): boolean {
+  const n = (v: unknown) =>
+    v === null || v === undefined ? '' : String(v as string | number);
+  return n(a) === n(b);
+}
+
+function mismosIds(a: number[], b: number[]): boolean {
+  const sa = new Set(a.map(Number));
+  const sb = new Set(b.map(Number));
+  return sa.size === sb.size && [...sa].every((x) => sb.has(x));
+}
+
+/** Código base sin el sufijo de versión ("PRC-001-v1.1" → "PRC-001"). */
+function codigoBase(codigo: string | null | undefined, id: number): string {
+  const base = (codigo ?? '').replace(/[\s\-_]*v\d+(\.\d+)*$/i, '').trim();
+  return base || `PROC-${id}`;
+}
 
 @Injectable()
 export class ProcesosService {
@@ -62,6 +90,7 @@ export class ProcesosService {
     private readonly auditoriaService: AuditoriaService,
     private readonly versionesService: VersionesService,
     private readonly seguridadService: SeguridadService,
+    private readonly acceso: ProcedimientoAccesoService,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -83,96 +112,15 @@ export class ProcesosService {
     };
   }
 
-  private async resolveUnidadIdsProcedimiento(
-    procedimiento: Procedimiento,
-    idInstalacionesOverride?: number[],
-  ): Promise<number[]> {
-    if (idInstalacionesOverride !== undefined) {
-      return [...new Set(idInstalacionesOverride)];
-    }
-    const fromInst = (procedimiento.instalaciones || []).map(
-      (u) => u.id_unidad,
-    );
-    if (fromInst.length > 0) return [...new Set(fromInst)];
-
-    const proceso = await this.procesoRepository.findOne({
-      where: { id_proceso: procedimiento.id_proceso },
-      relations: ['unidades'],
-    });
-    return [...new Set((proceso?.unidades || []).map((u) => u.id_unidad))];
-  }
-
-  private intersecta(autorizadas: number[], delRecurso: number[]): boolean {
-    if (autorizadas.length === 0 || delRecurso.length === 0) return false;
-    const set = new Set(autorizadas);
-    return delRecurso.some((id) => set.has(id));
-  }
-
-  private async assertPuedeMutarProcedimiento(
+  /** Alcance sobre las unidades del proceso indicado (Elaborador o Super admin). */
+  private async assertPuedeGestionarProcesoId(
     idUsuario: number | undefined,
-  ): Promise<string[]> {
-    if (!idUsuario) {
-      throw new ForbiddenException(
-        'Se requiere autenticación para esta operación',
-      );
-    }
-    const roleNames = await this.seguridadService.getNombresRoles(idUsuario);
-    if (this.seguridadService.esSoloConsultor(roleNames)) {
-      throw new ForbiddenException(
-        'El rol Consultor solo puede consultar procedimientos publicados',
-      );
-    }
-    return roleNames;
-  }
-
-  private async assertAlcanceElaborador(
-    idUsuario: number,
-    roleNames: string[],
-    unidadIds: number[],
+    idProceso: number,
   ): Promise<void> {
-    if (this.seguridadService.esSuperAdmin(roleNames)) return;
-    if (!roleNames.includes(ROLES_MPP.ELABORADOR)) {
-      if (
-        roleNames.includes(ROLES_MPP.VALIDADOR_PLANIFICACION) ||
-        roleNames.includes(ROLES_MPP.VALIDADOR_TECNICO)
-      ) {
-        return;
-      }
-      throw new ForbiddenException(
-        'No tiene un rol autorizado para elaborar o modificar procedimientos',
-      );
-    }
-    const autorizadas = await this.seguridadService.getUnidadesAlcance(
+    await this.acceso.assertPuedeGestionarProceso(
       idUsuario,
-      ROLES_MPP.ELABORADOR,
+      await this.acceso.unidadesDeProceso(idProceso),
     );
-    if (!this.intersecta(autorizadas, unidadIds)) {
-      throw new ForbiddenException(
-        'No tiene alcance de Elaborador sobre las unidades del procedimiento',
-      );
-    }
-  }
-
-  private async assertAlcanceValidadorTecnico(
-    idUsuario: number,
-    roleNames: string[],
-    unidadIds: number[],
-  ): Promise<void> {
-    if (this.seguridadService.esSuperAdmin(roleNames)) return;
-    if (!roleNames.includes(ROLES_MPP.VALIDADOR_TECNICO)) {
-      throw new ForbiddenException(
-        'Se requiere el rol Validador Técnico para aprobar el procedimiento',
-      );
-    }
-    const autorizadas = await this.seguridadService.getUnidadesAlcance(
-      idUsuario,
-      ROLES_MPP.VALIDADOR_TECNICO,
-    );
-    if (!this.intersecta(autorizadas, unidadIds)) {
-      throw new ForbiddenException(
-        'No tiene alcance de Validador Técnico sobre las unidades del procedimiento',
-      );
-    }
   }
 
   // --- Procesos ---
@@ -181,8 +129,12 @@ export class ProcesosService {
     createDto: CreateProcesoDto,
     idUsuario?: number,
   ): Promise<Proceso> {
-    await this.seguridadService.assertNoSoloConsultor(idUsuario);
     const { id_unidades, ...procesoData } = createDto;
+    await this.acceso.assertPuedeGestionarProceso(
+      idUsuario,
+      null,
+      id_unidades ?? [],
+    );
 
     // Verificar unicidad de código
     if (procesoData.codigo) {
@@ -232,7 +184,12 @@ export class ProcesosService {
 
   async findAllProcesos(): Promise<Proceso[]> {
     return await this.procesoRepository.find({
-      relations: ['unidades', 'cargoProcesos', 'cargoProcesos.cargo', 'cargoProcesos.unidad'],
+      relations: [
+        'unidades',
+        'cargoProcesos',
+        'cargoProcesos.cargo',
+        'cargoProcesos.unidad',
+      ],
     });
   }
 
@@ -240,7 +197,12 @@ export class ProcesosService {
     const repo = m ? m.getRepository(Proceso) : this.procesoRepository;
     const proceso = await repo.findOne({
       where: { id_proceso: id },
-      relations: ['unidades', 'cargoProcesos', 'cargoProcesos.cargo', 'cargoProcesos.unidad'],
+      relations: [
+        'unidades',
+        'cargoProcesos',
+        'cargoProcesos.cargo',
+        'cargoProcesos.unidad',
+      ],
     });
     if (!proceso)
       throw new NotFoundException(`Proceso con ID ${id} no encontrado`);
@@ -252,10 +214,14 @@ export class ProcesosService {
     updateDto: UpdateProcesoDto,
     idUsuario?: number,
   ): Promise<Proceso> {
-    await this.seguridadService.assertNoSoloConsultor(idUsuario);
     const proceso = await this.findOneProceso(id);
     const preSnapshot = cloneEntity(proceso);
     const { id_unidades, ...procesoData } = updateDto;
+    await this.acceso.assertPuedeGestionarProceso(
+      idUsuario,
+      (proceso.unidades ?? []).map((u) => u.id_unidad),
+      id_unidades,
+    );
 
     // Verificar unicidad de código si está cambiando
     if (procesoData.codigo && procesoData.codigo !== proceso.codigo) {
@@ -308,8 +274,11 @@ export class ProcesosService {
   }
 
   async removeProceso(id: number, idUsuario?: number): Promise<void> {
-    await this.seguridadService.assertNoSoloConsultor(idUsuario);
     const proceso = await this.findOneProceso(id);
+    await this.acceso.assertPuedeGestionarProceso(
+      idUsuario,
+      (proceso.unidades ?? []).map((u) => u.id_unidad),
+    );
     const enUso = await this.procedimientoRepository.count({
       where: { id_proceso: id },
     });
@@ -334,9 +303,13 @@ export class ProcesosService {
     createDto: CreateProcedimientoDto,
     idUsuario?: number,
   ): Promise<Procedimiento> {
-    const roleNames = await this.assertPuedeMutarProcedimiento(idUsuario);
     const { id_instalaciones, ...procedimientoData } = createDto;
     await this.assertProcesoExiste(procedimientoData.id_proceso);
+
+    const unidadIds = id_instalaciones?.length
+      ? id_instalaciones
+      : await this.acceso.unidadesDeProceso(procedimientoData.id_proceso);
+    await this.acceso.assertPuedeCrearProcedimiento(idUsuario, unidadIds);
 
     // Verificar unicidad de código
     if (procedimientoData.codigo) {
@@ -350,30 +323,11 @@ export class ProcesosService {
       }
     }
 
-    const unidadIds =
-      id_instalaciones && id_instalaciones.length > 0
-        ? id_instalaciones
-        : (
-            await this.procesoRepository.findOne({
-              where: { id_proceso: procedimientoData.id_proceso },
-              relations: ['unidades'],
-            })
-          )?.unidades?.map((u) => u.id_unidad) || [];
-
-    await this.assertAlcanceElaborador(
-      idUsuario as number,
-      roleNames,
-      unidadIds,
-    );
-
-    const { versionNueva, debeRegistrar } =
-      this.versionesService.resolverVersionamientoEnCreacion(
-        procedimientoData.estado_version,
-      );
-
+    // Todo procedimiento nace en Borrador y sin versión (se asigna al aprobar).
     const procedimiento = this.procedimientoRepository.create({
       ...procedimientoData,
-      version: versionNueva ?? undefined,
+      estado_version: ESTADO_INICIAL,
+      estado: ESTADO_INICIAL,
       id_elaborador: idUsuario ?? null,
     });
 
@@ -381,7 +335,7 @@ export class ProcesosService {
       const instalaciones = await this.unidadRepository.findBy({
         id_unidad: In(id_instalaciones),
       });
-      if (instalaciones.length !== id_instalaciones.length) {
+      if (instalaciones.length !== new Set(id_instalaciones).size) {
         throw new BadRequestException(
           'Una o más instalaciones (unidades) especificadas no existen',
         );
@@ -396,17 +350,6 @@ export class ProcesosService {
           saved.id_procedimiento,
           manager,
         );
-
-        if (debeRegistrar && versionNueva) {
-          await this.versionesService.registrarVersionamiento(
-            saved.id_procedimiento,
-            '',
-            versionNueva,
-            idUsuario,
-            manager,
-          );
-        }
-
         await this.auditoriaService.registrarCambio(
           'Procedimiento',
           saved.id_procedimiento,
@@ -417,17 +360,10 @@ export class ProcesosService {
           undefined,
           manager,
         );
-
         return postSnapshot;
       });
     } catch (error) {
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-      if (error.code === '23505') {
-        throw new ConflictException(
-          `Ya existe un procedimiento con el código ${procedimientoData.codigo}`,
-        );
-      }
-      throw error;
+      this.rethrowCodigoDuplicado(error, procedimientoData.codigo);
     }
   }
 
@@ -550,52 +486,77 @@ export class ProcesosService {
     return procedimiento;
   }
 
+  /** Campos de contenido que el DTO cambia de verdad respecto a la BD. */
+  private camposCambiados(
+    actual: Procedimiento,
+    datos: Partial<Record<(typeof CAMPOS_CONTENIDO)[number], unknown>>,
+    idInstalaciones?: number[],
+  ): string[] {
+    const cambiados: string[] = CAMPOS_CONTENIDO.filter(
+      (campo) =>
+        datos[campo] !== undefined && !mismoValor(datos[campo], actual[campo]),
+    );
+    if (
+      idInstalaciones !== undefined &&
+      !mismosIds(
+        idInstalaciones,
+        (actual.instalaciones ?? []).map((u) => u.id_unidad),
+      )
+    ) {
+      cambiados.push('id_instalaciones');
+    }
+    return cambiados;
+  }
+
+  /**
+   * Edita la cabecera (solo en Borrador, Elaborador con alcance o Super admin).
+   *
+   * Por compatibilidad con el frontend actual, un `estado_version` distinto
+   * del actual se trata como cambio de estado (ver `cambiarEstado`); no se
+   * puede combinar con cambios de contenido. Los campos que llegan con el
+   * mismo valor que ya tienen no cuentan como cambio, y una petición sin
+   * cambios no escribe nada.
+   */
   async updateProcedimiento(
     id: number,
     updateDto: UpdateProcedimientoDto,
     idUsuario?: number,
   ): Promise<Procedimiento> {
-    const roleNames = await this.assertPuedeMutarProcedimiento(idUsuario);
+    await this.acceso.roles(idUsuario);
     const procedimiento = await this.findOneProcedimiento(id);
     const preSnapshot = cloneEntity(procedimiento);
     const {
       id_instalaciones,
       estado_version: nuevoEstado,
       motivo_cambio: motivoCambio,
+      // `estado` es un espejo heredado de estado_version: lo mantiene el backend.
+      estado: _estadoLegado,
       ...procedimientoData
     } = updateDto;
+    void _estadoLegado;
 
-    const unidadIds = await this.resolveUnidadIdsProcedimiento(
+    const cambiados = this.camposCambiados(
       procedimiento,
+      procedimientoData,
       id_instalaciones,
     );
+    const cambiaEstado =
+      nuevoEstado !== undefined && nuevoEstado !== procedimiento.estado_version;
 
-    const aprueba =
-      nuevoEstado !== undefined &&
-      nuevoEstado === 'Aprobado' &&
-      preSnapshot.estado_version !== 'Aprobado';
-
-    if (aprueba) {
-      if (
-        procedimiento.id_elaborador != null &&
-        idUsuario === procedimiento.id_elaborador
-      ) {
-        throw new ForbiddenException(
-          'Segregación de funciones: quien elaboró el procedimiento no puede otorgar el visto bueno técnico del mismo',
-        );
-      }
-      await this.assertAlcanceValidadorTecnico(
-        idUsuario as number,
-        roleNames,
-        unidadIds,
-      );
-    } else {
-      await this.assertAlcanceElaborador(
-        idUsuario as number,
-        roleNames,
-        unidadIds,
+    if (cambiaEstado && cambiados.length) {
+      throw new BadRequestException(
+        `No se puede cambiar el estado y el contenido a la vez (${cambiados.join(', ')}). ` +
+          'Guarde primero el contenido y cambie el estado con PATCH /procesos/procedimientos/:id/estado.',
       );
     }
+    if (cambiaEstado) {
+      return this.cambiarEstado(
+        id,
+        { estado_version: nuevoEstado, motivo_cambio: motivoCambio },
+        idUsuario,
+      );
+    }
+    if (!cambiados.length) return procedimiento;
 
     // Verificar unicidad de código si está cambiando
     if (
@@ -616,23 +577,6 @@ export class ProcesosService {
       await this.assertProcesoExiste(procedimientoData.id_proceso);
     }
 
-    aplicarCambios(procedimiento, procedimientoData, { id_proceso: 'proceso' });
-
-    const estadoCambio =
-      nuevoEstado !== undefined &&
-      nuevoEstado !== preSnapshot.estado_version;
-
-    const versionAnterior = preSnapshot.version ?? null;
-    const { versionNueva, debeRegistrar } =
-      this.versionesService.aplicarVersionamientoSiCorresponde(
-        preSnapshot,
-        nuevoEstado,
-      );
-
-    if (debeRegistrar && versionNueva) {
-      procedimiento.version = versionNueva;
-    }
-
     if (id_instalaciones) {
       const instalaciones =
         id_instalaciones.length > 0
@@ -640,10 +584,7 @@ export class ProcesosService {
               id_unidad: In(id_instalaciones),
             })
           : [];
-      if (
-        id_instalaciones.length > 0 &&
-        instalaciones.length !== id_instalaciones.length
-      ) {
+      if (instalaciones.length !== new Set(id_instalaciones).size) {
         throw new BadRequestException(
           'Una o más instalaciones (unidades) especificadas no existen',
         );
@@ -651,35 +592,36 @@ export class ProcesosService {
       procedimiento.instalaciones = instalaciones;
     }
 
+    // Si cambian las unidades (instalaciones o proceso), también hace falta
+    // alcance sobre las nuevas.
+    let unidadesNuevas: number[] | undefined;
+    if (
+      cambiados.includes('id_instalaciones') ||
+      cambiados.includes('id_proceso')
+    ) {
+      const propias = (procedimiento.instalaciones ?? []).map(
+        (u) => u.id_unidad,
+      );
+      unidadesNuevas = propias.length
+        ? propias
+        : await this.acceso.unidadesDeProceso(
+            procedimientoData.id_proceso ?? procedimiento.id_proceso,
+          );
+    }
+
+    aplicarCambios(procedimiento, procedimientoData, { id_proceso: 'proceso' });
+
     try {
       return await this.dataSource.transaction(async (manager) => {
+        await this.acceso.assertPuedeEditarContenido(idUsuario, id, {
+          m: manager,
+          unidadesNuevas,
+        });
         await manager.save(procedimiento);
-
-        if (estadoCambio && nuevoEstado) {
-          await this.versionesService.cambiarEstadoProcedimiento(
-            id,
-            nuevoEstado,
-            idUsuario,
-            motivoCambio,
-            manager,
-          );
-        }
-
         const postSnapshot = await this.findOneProcedimientoWithManager(
           id,
           manager,
         );
-
-        if (debeRegistrar && versionNueva) {
-          await this.versionesService.registrarVersionamiento(
-            id,
-            versionAnterior || '',
-            versionNueva,
-            idUsuario,
-            manager,
-          );
-        }
-
         await this.auditoriaService.registrarCambio(
           'Procedimiento',
           id,
@@ -690,26 +632,136 @@ export class ProcesosService {
           undefined,
           manager,
         );
-
         return postSnapshot;
       });
     } catch (error) {
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-      if (error.code === '23505') {
-        throw new ConflictException(
-          `Ya existe un procedimiento con el código ${procedimientoData.codigo}`,
+      this.rethrowCodigoDuplicado(error, procedimientoData.codigo);
+    }
+  }
+
+  /**
+   * Cambia el estado según la máquina de estados (estado-procedimiento.ts).
+   * La fila se bloquea (FOR UPDATE) para que dos validadores o una edición
+   * concurrente no se crucen. Aprobar asigna la versión.
+   */
+  async cambiarEstado(
+    id: number,
+    dto: CambiarEstadoProcedimientoDto,
+    idUsuario?: number,
+  ): Promise<Procedimiento> {
+    const nuevo: EstadoVersion = dto.estado_version;
+    return this.dataSource.transaction(async (manager) => {
+      const [acceso] = await this.acceso.cargar([id], manager, 'FOR UPDATE');
+      if (acceso.estado_version === nuevo) {
+        return this.findOneProcedimientoWithManager(id, manager);
+      }
+      await this.acceso.assertPuedeTransicionar(idUsuario, acceso, nuevo);
+
+      const pre = await this.findOneProcedimientoWithManager(id, manager);
+      const versionAnterior = pre.version ?? null;
+      const { versionNueva, debeRegistrar } =
+        this.versionesService.aplicarVersionamientoSiCorresponde(pre, nuevo);
+      await manager.update(
+        Procedimiento,
+        { id_procedimiento: id },
+        {
+          estado: nuevo,
+          ...(debeRegistrar && versionNueva ? { version: versionNueva } : {}),
+        },
+      );
+
+      await this.versionesService.cambiarEstadoProcedimiento(
+        id,
+        nuevo,
+        idUsuario,
+        dto.motivo_cambio,
+        manager,
+      );
+      if (debeRegistrar && versionNueva) {
+        await this.versionesService.registrarVersionamiento(
+          id,
+          versionAnterior || '',
+          versionNueva,
+          idUsuario,
+          manager,
         );
       }
-      throw error;
+      return this.findOneProcedimientoWithManager(id, manager);
+    });
+  }
+
+  /** Estados a los que el usuario puede llevar el procedimiento ahora. */
+  async transicionesDisponibles(
+    id: number,
+    idUsuario?: number,
+  ): Promise<{ estado_actual: EstadoVersion; disponibles: EstadoVersion[] }> {
+    const procedimiento = await this.findOneProcedimiento(id, idUsuario);
+    return {
+      estado_actual: procedimiento.estado_version,
+      disponibles: await this.acceso.transicionesDisponibles(idUsuario, id),
+    };
+  }
+
+  /**
+   * Crea una nueva versión en Borrador de un procedimiento Aprobado o
+   * Renovado, copiando su cabecera, flujo y recursos (ver nueva-version.ts).
+   * El código es "<base>-v<siguiente versión>"; si ya existe, 409.
+   */
+  async crearNuevaVersion(
+    id: number,
+    idUsuario?: number,
+  ): Promise<Procedimiento> {
+    let codigo = '';
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        const [acceso] = await this.acceso.cargar([id], manager, 'FOR UPDATE');
+        await this.acceso.assertPuedeCrearVersion(idUsuario, acceso);
+
+        const origen = await manager.findOne(Procedimiento, {
+          where: { id_procedimiento: id },
+          relations: ['instalaciones'],
+        });
+        if (!origen) {
+          throw new NotFoundException(
+            `Procedimiento con ID ${id} no encontrado`,
+          );
+        }
+        const siguiente = this.versionesService.calcularNuevaVersion(
+          origen.version,
+        );
+        codigo = `${codigoBase(origen.codigo, id)}-v${siguiente}`;
+        if (await manager.exists(Procedimiento, { where: { codigo } })) {
+          throw new ConflictException(
+            `Ya existe la versión en curso ${codigo}; edite esa en lugar de crear otra`,
+          );
+        }
+
+        // La copia conserva la versión publicada; al aprobarse pasa a `siguiente`.
+        const idNuevo = await copiarProcedimiento(
+          {
+            m: manager,
+            auditoria: this.auditoriaService,
+            idUsuario,
+            motivo: `Nueva versión a partir del procedimiento ${id} (v${origen.version ?? '-'})`,
+          },
+          origen,
+          { codigo, version: origen.version ?? null },
+        );
+        return this.findOneProcedimientoWithManager(idNuevo, manager);
+      });
+    } catch (error) {
+      this.rethrowCodigoDuplicado(error, codigo);
     }
   }
 
   async removeProcedimiento(id: number, idUsuario?: number): Promise<void> {
-    await this.assertPuedeMutarProcedimiento(idUsuario);
     const procedimiento = await this.findOneProcedimiento(id);
     const preSnapshot = cloneEntity(procedimiento);
     // El procedimiento y todo su flujo se borran juntos (o nada).
     await this.dataSource.transaction(async (manager) => {
+      await this.acceso.assertPuedeEditarContenido(idUsuario, id, {
+        m: manager,
+      });
       await borrarFlujoDeProcedimiento(
         { manager, auditoria: this.auditoriaService, idUsuario },
         id,
@@ -726,6 +778,15 @@ export class ProcesosService {
         manager,
       );
     });
+  }
+
+  private rethrowCodigoDuplicado(error: unknown, codigo?: string): never {
+    if ((error as { code?: string } | null)?.code === '23505') {
+      throw new ConflictException(
+        `Ya existe un procedimiento con el código ${codigo}`,
+      );
+    }
+    throw error;
   }
 
   private async assertProcesoExiste(idProceso: number): Promise<void> {
@@ -745,7 +806,6 @@ export class ProcesosService {
     createDto: CreateCargoProcesoDto,
     idUsuario?: number,
   ): Promise<CargoProceso> {
-    await this.seguridadService.assertNoSoloConsultor(idUsuario);
     const { id_cargo, id_proceso, id_unidad } = createDto;
 
     // Validar que el cargo exista
@@ -776,6 +836,7 @@ export class ProcesosService {
       }
     }
 
+    await this.assertPuedeGestionarProcesoId(idUsuario, id_proceso);
     const cargoProceso = this.cargoProcesoRepository.create(createDto);
     return guardarAuditado(
       this.dataSource,
@@ -816,9 +877,12 @@ export class ProcesosService {
     updateDto: UpdateCargoProcesoDto,
     idUsuario?: number,
   ): Promise<CargoProceso> {
-    await this.seguridadService.assertNoSoloConsultor(idUsuario);
     const cargoProceso = await this.findOneCargoProceso(id);
     const preSnapshot = cloneEntity(cargoProceso);
+    await this.assertPuedeGestionarProcesoId(
+      idUsuario,
+      cargoProceso.id_proceso,
+    );
 
     const { id_cargo, id_proceso, id_unidad } = updateDto;
 
@@ -851,6 +915,10 @@ export class ProcesosService {
       }
     }
 
+    if (id_proceso && id_proceso !== cargoProceso.id_proceso) {
+      await this.assertPuedeGestionarProcesoId(idUsuario, id_proceso);
+    }
+
     aplicarCambios(cargoProceso, updateDto, {
       id_cargo: 'cargo',
       id_proceso: 'proceso',
@@ -867,8 +935,11 @@ export class ProcesosService {
   }
 
   async removeCargoProceso(id: number, idUsuario?: number): Promise<void> {
-    await this.seguridadService.assertNoSoloConsultor(idUsuario);
     const cargoProceso = await this.findOneCargoProceso(id);
+    await this.assertPuedeGestionarProcesoId(
+      idUsuario,
+      cargoProceso.id_proceso,
+    );
     await eliminarAuditado(
       this.dataSource,
       this.auditoriaService,

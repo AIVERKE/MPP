@@ -13,6 +13,7 @@ import { Operacion } from '../flujo/entities/operacion.entity';
 import { VersionesModule } from '../versiones/versiones.module';
 import { AuthModule } from '../auth/auth.module';
 import { SeguridadModule } from '../seguridad/seguridad.module';
+import { ProcedimientoAccesoModule } from '../procesos/acceso/procedimiento-acceso.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { SeguridadModule } from '../seguridad/seguridad.module';
     VersionesModule,
     AuthModule,
     SeguridadModule,
+    ProcedimientoAccesoModule,
   ],
   controllers: [RecursosController],
   providers: [RecursosService],

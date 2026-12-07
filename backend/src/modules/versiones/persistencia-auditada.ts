@@ -11,6 +11,12 @@ export interface DestinoAuditado<T extends ObjectLiteral> {
   leer: (id: number, m: EntityManager) => Promise<T>;
 }
 
+/**
+ * Comprobación que se ejecuta dentro de la transacción, antes de escribir
+ * (p. ej. permisos sobre el procedimiento, con su fila bloqueada).
+ */
+export type VerificarEnTransaccion = (m: EntityManager) => Promise<void>;
+
 function clonar<T>(valor: T): T {
   return JSON.parse(JSON.stringify(valor)) as T;
 }
@@ -27,8 +33,10 @@ export async function guardarAuditado<T extends ObjectLiteral>(
   entidad: T,
   antes: object | null,
   idUsuario?: number,
+  verificar?: VerificarEnTransaccion,
 ): Promise<T> {
   return dataSource.transaction(async (m) => {
+    if (verificar) await verificar(m);
     const guardado = await m
       .getRepository<T>(destino.repo.target)
       .save(entidad);
@@ -55,9 +63,11 @@ export async function eliminarAuditado<T extends ObjectLiteral>(
   destino: DestinoAuditado<T>,
   entidad: T,
   idUsuario?: number,
+  verificar?: VerificarEnTransaccion,
 ): Promise<void> {
   const antes = clonar(entidad);
   await dataSource.transaction(async (m) => {
+    if (verificar) await verificar(m);
     await m.getRepository<T>(destino.repo.target).softRemove(entidad);
     await auditoria.registrarCambio(
       destino.tabla,

@@ -19,6 +19,7 @@ import { Cargo } from '../estructura-organizacional/entities/cargo.entity';
 import { VersionesModule } from '../versiones/versiones.module';
 import { AuthModule } from '../auth/auth.module';
 import { SeguridadModule } from '../seguridad/seguridad.module';
+import { ProcedimientoAccesoModule } from '../procesos/acceso/procedimiento-acceso.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { SeguridadModule } from '../seguridad/seguridad.module';
     VersionesModule,
     AuthModule,
     SeguridadModule,
+    ProcedimientoAccesoModule,
   ],
   controllers: [FlujoController],
   providers: [FlujoService, FlujoMatrizService],
