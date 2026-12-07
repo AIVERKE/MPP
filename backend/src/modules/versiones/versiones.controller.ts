@@ -23,6 +23,10 @@ import { SeguridadService } from '../seguridad/seguridad.service';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ROLES_MPP } from '../seguridad/roles.constants';
+import {
+  type RequestConUsuario,
+  usuarioIdDe,
+} from '../auth/interfaces/request-con-usuario';
 
 @ApiTags('Auditoría de Cambios')
 // La auditoría interna es solo para Super admin (el historial de versiones
@@ -85,7 +89,7 @@ export class VersionesController {
     description: 'Parámetros de consulta inválidos.',
   })
   async findAll(
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
     @Query('page', new ParseIntPipe({ optional: true })) page?: number,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
     @Query('tabla_afectada') tablaAfectada?: string,
@@ -97,7 +101,7 @@ export class VersionesController {
     @Query('id_registro_original', new ParseIntPipe({ optional: true }))
     idRegistroOriginal?: number,
   ) {
-    const userId = req.user?.userId ? Number(req.user.userId) : undefined;
+    const userId = usuarioIdDe(req);
     if (await this.seguridadService.esUsuarioSoloConsultor(userId)) {
       throw new ForbiddenException(
         'El rol Consultor no puede consultar la auditoría interna; use el historial de versiones del procedimiento',
@@ -133,8 +137,11 @@ export class VersionesController {
     status: 404,
     description: 'Registro de auditoría con ID {id} no encontrado.',
   })
-  async findOne(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    const userId = req.user?.userId ? Number(req.user.userId) : undefined;
+  async findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    const userId = usuarioIdDe(req);
     if (await this.seguridadService.esUsuarioSoloConsultor(userId)) {
       throw new ForbiddenException(
         'El rol Consultor no puede consultar la auditoría interna',

@@ -50,7 +50,7 @@ describe('ProcesosController', () => {
   });
 
   it('should call findHistorialVersionesProcedimiento', async () => {
-    const req = { user: { userId: 9 } };
+    const req = { user: { userId: 9, username: 'u9', roles: [] } };
     await controller.findHistorialVersionesProcedimiento(3, req, 1, 20);
     expect(service.findHistorialVersionesProcedimiento).toHaveBeenCalledWith(
       3,

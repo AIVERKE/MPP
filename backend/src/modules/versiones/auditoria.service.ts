@@ -5,6 +5,9 @@ import { AuditoriaCambios } from './entities/auditoria-cambios.entity';
 
 @Injectable()
 export class AuditoriaService {
+  /** Tope de registros por página en los listados de auditoría. */
+  static readonly MAX_LIMIT = 100;
+
   constructor(
     @InjectRepository(AuditoriaCambios)
     private readonly auditoriaRepository: Repository<AuditoriaCambios>,
@@ -14,8 +17,8 @@ export class AuditoriaService {
     tablaAfectada: string,
     idRegistroOriginal: number,
     accion: string,
-    datosAnteriores: any,
-    datosNuevos: any,
+    datosAnteriores: object | null,
+    datosNuevos: object | null,
     idUsuario?: number,
     motivoCambio?: string,
     manager?: EntityManager,
@@ -51,7 +54,10 @@ export class AuditoriaService {
     idRegistroOriginal?: number;
   }) {
     const page = query.page && query.page > 0 ? Number(query.page) : 1;
-    const limit = query.limit && query.limit > 0 ? Number(query.limit) : 20;
+    const limit =
+      query.limit && query.limit > 0
+        ? Math.min(Number(query.limit), AuditoriaService.MAX_LIMIT)
+        : 20;
     const skip = (page - 1) * limit;
 
     // Solo id y username del usuario (nunca la contraseña ni otros datos)

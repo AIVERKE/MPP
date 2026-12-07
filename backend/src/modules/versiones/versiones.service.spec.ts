@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { EntityManager } from 'typeorm';
 import { VersionesService } from './versiones.service';
 import { AuditoriaService } from './auditoria.service';
 import { Procedimiento } from '../procesos/entities/procedimiento.entity';
@@ -16,7 +17,7 @@ const mockProcedimientoRepository = () => ({
 
 describe('VersionesService', () => {
   let service: VersionesService;
-  let auditoriaService: jest.Mocked<AuditoriaService>;
+  let auditoriaService: { registrarCambio: jest.Mock };
   let procedimientoRepository: {
     findOne: jest.Mock;
     save: jest.Mock;
@@ -79,8 +80,12 @@ describe('VersionesService', () => {
     });
 
     it('should not increment when already Aprobado or not approving', () => {
-      expect(service.debeIncrementarVersion('Aprobado', 'Aprobado')).toBe(false);
-      expect(service.debeIncrementarVersion('Aprobado', 'Renovado')).toBe(false);
+      expect(service.debeIncrementarVersion('Aprobado', 'Aprobado')).toBe(
+        false,
+      );
+      expect(service.debeIncrementarVersion('Aprobado', 'Renovado')).toBe(
+        false,
+      );
       expect(service.debeIncrementarVersion('Borrador', 'En revisión')).toBe(
         false,
       );
@@ -189,13 +194,13 @@ describe('VersionesService', () => {
         'CAMBIO_ESTADO',
         expect.objectContaining({
           estado_version: 'Borrador',
-          proceso: expect.any(Object),
-          instalaciones: expect.any(Array),
+          proceso: expect.any(Object) as unknown,
+          instalaciones: expect.any(Array) as unknown,
         }),
         expect.objectContaining({
           estado_version: 'En revisión',
-          proceso: expect.any(Object),
-          instalaciones: expect.any(Array),
+          proceso: expect.any(Object) as unknown,
+          instalaciones: expect.any(Array) as unknown,
         }),
         42,
         'Listo para revisión',
@@ -217,9 +222,8 @@ describe('VersionesService', () => {
           .mockResolvedValueOnce(after),
         save: jest.fn().mockResolvedValue(after),
       };
-      const manager = {
-        getRepository: jest.fn().mockReturnValue(managerRepo),
-      } as any;
+      const getRepository = jest.fn().mockReturnValue(managerRepo);
+      const manager = { getRepository } as unknown as EntityManager;
 
       await service.cambiarEstadoProcedimiento(
         10,
@@ -229,7 +233,7 @@ describe('VersionesService', () => {
         manager,
       );
 
-      expect(manager.getRepository).toHaveBeenCalledWith(Procedimiento);
+      expect(getRepository).toHaveBeenCalledWith(Procedimiento);
       expect(managerRepo.save).toHaveBeenCalled();
       expect(procedimientoRepository.save).not.toHaveBeenCalled();
       expect(auditoriaService.registrarCambio).toHaveBeenCalledWith(

@@ -2,6 +2,7 @@ import { Seeder, SeederFactoryManager } from 'typeorm-extension';
 import { DataSource } from 'typeorm';
 import { assertSeedPermitido } from '../seed-guard';
 import * as bcrypt from 'bcrypt';
+import { BCRYPT_ROUNDS } from '../../modules/seguridad/password.constants';
 import { Rol } from '../../modules/seguridad/entities/rol.entity';
 import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
 import {
@@ -61,17 +62,17 @@ export default class MassiveSeeder implements Seeder {
       'Usuario',
     ];
     const quotedTables = tables.map((t) => `"${t}"`).join(', ');
-    await dataSource.query(`TRUNCATE ${quotedTables} RESTART IDENTITY CASCADE;`);
+    await dataSource.query(
+      `TRUNCATE ${quotedTables} RESTART IDENTITY CASCADE;`,
+    );
 
     // 2. Hashear contraseñas una sola vez en memoria para evitar sobrecarga de CPU
-    const passwordHash = await bcrypt.hash('password123', 10);
-    const adminHash = await bcrypt.hash('admin123', 10);
+    const passwordHash = await bcrypt.hash('password123', BCRYPT_ROUNDS);
+    const adminHash = await bcrypt.hash('admin123', BCRYPT_ROUNDS);
 
     // 3. ROLES (catálogo operativo MPP — 5 roles)
     const rolRepo = dataSource.getRepository(Rol);
-    const roles = await rolRepo.save(
-      ROLES_MPP_CATALOG.map((r) => ({ ...r })),
-    );
+    const roles = await rolRepo.save(ROLES_MPP_CATALOG.map((r) => ({ ...r })));
 
     // 4. CARGOS (50)
     const cargoRepo = dataSource.getRepository(Cargo);
@@ -88,7 +89,10 @@ export default class MassiveSeeder implements Seeder {
       'Líder de Proyecto',
     ];
     const cargosData = Array.from({ length: 50 }, (_, i) => {
-      const nombre = i < predefinedCargos.length ? predefinedCargos[i] : `Cargo Operativo ${i + 1}`;
+      const nombre =
+        i < predefinedCargos.length
+          ? predefinedCargos[i]
+          : `Cargo Operativo ${i + 1}`;
       return {
         id_cargo: i + 1,
         nombre,
@@ -100,24 +104,72 @@ export default class MassiveSeeder implements Seeder {
     // 5. UNIDADES (50)
     const unidadRepo = dataSource.getRepository(Unidad);
     const predefinedUnidades = [
-      { nombre: 'Dirección de Tecnología', sigla: 'DT', nivel: '1', tipo_unidad: 'Sustantiva' },
-      { nombre: 'Gerencia de Finanzas', sigla: 'GF', nivel: '1', tipo_unidad: 'Apoyo' },
-      { nombre: 'Departamento de Calidad', sigla: 'DC', nivel: '2', tipo_unidad: 'Asesoría' },
-      { nombre: 'Unidad de Procesos', sigla: 'UP', nivel: '2', tipo_unidad: 'Sustantiva' },
-      { nombre: 'Recursos Humanos', sigla: 'RRHH', nivel: '1', tipo_unidad: 'Apoyo' },
-      { nombre: 'Auditoría Interna', sigla: 'AI', nivel: '1', tipo_unidad: 'Control' },
-      { nombre: 'Mantenimiento', sigla: 'MANT', nivel: '2', tipo_unidad: 'Apoyo' },
-      { nombre: 'Ventas', sigla: 'VNT', nivel: '1', tipo_unidad: 'Sustantiva' },
-      { nombre: 'Logística', sigla: 'LOG', nivel: '2', tipo_unidad: 'Sustantiva' },
-      { nombre: 'Comunicación', sigla: 'COM', nivel: '2', tipo_unidad: 'Asesoría' },
-    ];
-    const unidadesData = Array.from({ length: 50 }, (_, i) => {
-      const base = i < predefinedUnidades.length ? predefinedUnidades[i] : {
-        nombre: `Unidad de Operacion ${i + 1}`,
-        sigla: `UO${i + 1}`,
+      {
+        nombre: 'Dirección de Tecnología',
+        sigla: 'DT',
+        nivel: '1',
+        tipo_unidad: 'Sustantiva',
+      },
+      {
+        nombre: 'Gerencia de Finanzas',
+        sigla: 'GF',
+        nivel: '1',
+        tipo_unidad: 'Apoyo',
+      },
+      {
+        nombre: 'Departamento de Calidad',
+        sigla: 'DC',
+        nivel: '2',
+        tipo_unidad: 'Asesoría',
+      },
+      {
+        nombre: 'Unidad de Procesos',
+        sigla: 'UP',
+        nivel: '2',
+        tipo_unidad: 'Sustantiva',
+      },
+      {
+        nombre: 'Recursos Humanos',
+        sigla: 'RRHH',
+        nivel: '1',
+        tipo_unidad: 'Apoyo',
+      },
+      {
+        nombre: 'Auditoría Interna',
+        sigla: 'AI',
+        nivel: '1',
+        tipo_unidad: 'Control',
+      },
+      {
+        nombre: 'Mantenimiento',
+        sigla: 'MANT',
         nivel: '2',
         tipo_unidad: 'Apoyo',
-      };
+      },
+      { nombre: 'Ventas', sigla: 'VNT', nivel: '1', tipo_unidad: 'Sustantiva' },
+      {
+        nombre: 'Logística',
+        sigla: 'LOG',
+        nivel: '2',
+        tipo_unidad: 'Sustantiva',
+      },
+      {
+        nombre: 'Comunicación',
+        sigla: 'COM',
+        nivel: '2',
+        tipo_unidad: 'Asesoría',
+      },
+    ];
+    const unidadesData = Array.from({ length: 50 }, (_, i) => {
+      const base =
+        i < predefinedUnidades.length
+          ? predefinedUnidades[i]
+          : {
+              nombre: `Unidad de Operacion ${i + 1}`,
+              sigla: `UO${i + 1}`,
+              nivel: '2',
+              tipo_unidad: 'Apoyo',
+            };
       const cargo1 = cargos[i % cargos.length];
       const cargo2 = cargos[(i + 1) % cargos.length];
       return {
@@ -138,7 +190,7 @@ export default class MassiveSeeder implements Seeder {
         id_unidad: unidad.id_unidad,
       };
     });
-    const instalaciones = await instalacionRepo.save(instalacionesData);
+    await instalacionRepo.save(instalacionesData);
 
     // 7. USUARIOS (50)
     const userRepo = dataSource.getRepository(Usuario);
@@ -149,7 +201,10 @@ export default class MassiveSeeder implements Seeder {
           password: adminHash,
           correo: 'admin@mpp.com',
           activo: true,
-          roles: [roles.find((r) => r.nombre === ROLES_MPP.SUPER_ADMIN) ?? roles[roles.length - 1]],
+          roles: [
+            roles.find((r) => r.nombre === ROLES_MPP.SUPER_ADMIN) ??
+              roles[roles.length - 1],
+          ],
         };
       }
       const rol = roles[i % roles.length];
@@ -161,7 +216,7 @@ export default class MassiveSeeder implements Seeder {
         roles: [rol],
       };
     });
-    const usuarios = await userRepo.save(usuariosData);
+    await userRepo.save(usuariosData);
 
     // 8. PROCESOS (50)
     const procesoRepo = dataSource.getRepository(Proceso);
@@ -243,7 +298,10 @@ export default class MassiveSeeder implements Seeder {
       'Archivar',
     ];
     const accionesData = Array.from({ length: 50 }, (_, i) => {
-      const nombre = i < predefinedAcciones.length ? predefinedAcciones[i] : `Accion Ejecutiva ${i + 1}`;
+      const nombre =
+        i < predefinedAcciones.length
+          ? predefinedAcciones[i]
+          : `Accion Ejecutiva ${i + 1}`;
       const figura = figuras[i % figuras.length];
       return {
         nombre_accion: nombre,
@@ -289,7 +347,7 @@ export default class MassiveSeeder implements Seeder {
         accion: accion,
       };
     });
-    const tareas = await tareaRepo.save(tareasData);
+    await tareaRepo.save(tareasData);
 
     // 16. OPERACION CARGOS (50)
     const operacionCargoRepo = dataSource.getRepository(OperacionCargo);
@@ -354,7 +412,7 @@ export default class MassiveSeeder implements Seeder {
         procedimientos: [procedimiento],
       };
     });
-    const equipos = await equipoRepo.save(equiposData);
+    await equipoRepo.save(equiposData);
 
     // 21. SISTEMAS DE INFORMACION (50)
     const siRepo = dataSource.getRepository(SistemaInformacion);
@@ -366,7 +424,7 @@ export default class MassiveSeeder implements Seeder {
         procedimientos: [procedimiento],
       };
     });
-    const sis = await siRepo.save(siData);
+    await siRepo.save(siData);
 
     // 22. DOCUMENTOS DE REFERENCIA (50)
     const docRepo = dataSource.getRepository(DocumentoReferencia);

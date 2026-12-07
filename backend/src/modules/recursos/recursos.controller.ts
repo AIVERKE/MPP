@@ -31,6 +31,10 @@ import {
   CreateDocumentoReferenciaDto,
   UpdateDocumentoReferenciaDto,
 } from './dto/documento-referencia.dto';
+import {
+  type RequestConUsuario,
+  usuarioIdDe,
+} from '../auth/interfaces/request-con-usuario';
 
 @ApiTags('Recursos, Riesgos y Controles')
 @Controller('recursos')
@@ -45,11 +49,11 @@ export class RecursosController {
   @ApiOperation({ summary: 'Crear un nuevo requisito' })
   @ApiResponse({ status: 201, description: 'Requisito creado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createRequisitos(@Body() createDto: CreateRequisitosDto, @Req() req: any) {
-    return this.service.createRequisitos(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createRequisitos(
+    @Body() createDto: CreateRequisitosDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createRequisitos(createDto, usuarioIdDe(req));
   }
 
   @Get('requisitos')
@@ -84,13 +88,9 @@ export class RecursosController {
   updateRequisitos(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateRequisitosDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateRequisitos(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateRequisitos(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -103,11 +103,11 @@ export class RecursosController {
     description: 'Requisito eliminado exitosamente.',
   })
   @ApiResponse({ status: 404, description: 'Requisito no encontrado.' })
-  removeRequisitos(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeRequisitos(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeRequisitos(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeRequisitos(id, usuarioIdDe(req));
   }
 
   // --- Riesgos ---
@@ -118,11 +118,11 @@ export class RecursosController {
   @ApiOperation({ summary: 'Crear un nuevo riesgo' })
   @ApiResponse({ status: 201, description: 'Riesgo creado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createRiesgo(@Body() createDto: CreateRiesgoDto, @Req() req: any) {
-    return this.service.createRiesgo(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createRiesgo(
+    @Body() createDto: CreateRiesgoDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createRiesgo(createDto, usuarioIdDe(req));
   }
 
   @Get('riesgos')
@@ -154,13 +154,9 @@ export class RecursosController {
   updateRiesgo(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateRiesgoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateRiesgo(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateRiesgo(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -170,11 +166,11 @@ export class RecursosController {
   @ApiParam({ name: 'id', description: 'ID del riesgo' })
   @ApiResponse({ status: 200, description: 'Riesgo eliminado exitosamente.' })
   @ApiResponse({ status: 404, description: 'Riesgo no encontrado.' })
-  removeRiesgo(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeRiesgo(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeRiesgo(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeRiesgo(id, usuarioIdDe(req));
   }
 
   // --- Controles ---
@@ -185,11 +181,11 @@ export class RecursosController {
   @ApiOperation({ summary: 'Crear un nuevo control' })
   @ApiResponse({ status: 201, description: 'Control creado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createControl(@Body() createDto: CreateControlDto, @Req() req: any) {
-    return this.service.createControl(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createControl(
+    @Body() createDto: CreateControlDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createControl(createDto, usuarioIdDe(req));
   }
 
   @Get('controles')
@@ -224,13 +220,9 @@ export class RecursosController {
   updateControl(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateControlDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateControl(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateControl(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -240,11 +232,11 @@ export class RecursosController {
   @ApiParam({ name: 'id', description: 'ID del control' })
   @ApiResponse({ status: 200, description: 'Control eliminado exitosamente.' })
   @ApiResponse({ status: 404, description: 'Control no encontrado.' })
-  removeControl(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeControl(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeControl(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeControl(id, usuarioIdDe(req));
   }
 
   // --- Sistemas de Información ---
@@ -260,12 +252,9 @@ export class RecursosController {
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   createSistemaInformacion(
     @Body() createDto: CreateSistemaInformacionDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.createSistemaInformacion(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.createSistemaInformacion(createDto, usuarioIdDe(req));
   }
 
   @Get('sistemas-informacion')
@@ -309,12 +298,12 @@ export class RecursosController {
   updateSistemaInformacion(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateSistemaInformacionDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
     return this.service.updateSistemaInformacion(
       id,
       updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
+      usuarioIdDe(req),
     );
   }
 
@@ -335,12 +324,9 @@ export class RecursosController {
   })
   removeSistemaInformacion(
     @Param('id', ParseIntPipe) id: number,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.removeSistemaInformacion(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.removeSistemaInformacion(id, usuarioIdDe(req));
   }
 
   // --- Equipos ---
@@ -351,11 +337,11 @@ export class RecursosController {
   @ApiOperation({ summary: 'Crear un nuevo equipo' })
   @ApiResponse({ status: 201, description: 'Equipo creado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createEquipo(@Body() createDto: CreateEquipoDto, @Req() req: any) {
-    return this.service.createEquipo(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createEquipo(
+    @Body() createDto: CreateEquipoDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createEquipo(createDto, usuarioIdDe(req));
   }
 
   @Get('equipos')
@@ -387,13 +373,9 @@ export class RecursosController {
   updateEquipo(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateEquipoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateEquipo(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateEquipo(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -403,11 +385,11 @@ export class RecursosController {
   @ApiParam({ name: 'id', description: 'ID del equipo' })
   @ApiResponse({ status: 200, description: 'Equipo eliminado exitosamente.' })
   @ApiResponse({ status: 404, description: 'Equipo no encontrado.' })
-  removeEquipo(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeEquipo(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeEquipo(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeEquipo(id, usuarioIdDe(req));
   }
 
   // --- Documentos de Referencia ---
@@ -423,12 +405,9 @@ export class RecursosController {
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   createDocumentoReferencia(
     @Body() createDto: CreateDocumentoReferenciaDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.createDocumentoReferencia(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.createDocumentoReferencia(createDto, usuarioIdDe(req));
   }
 
   @Get('documentos-referencia')
@@ -472,12 +451,12 @@ export class RecursosController {
   updateDocumentoReferencia(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateDocumentoReferenciaDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
     return this.service.updateDocumentoReferencia(
       id,
       updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
+      usuarioIdDe(req),
     );
   }
 
@@ -498,11 +477,8 @@ export class RecursosController {
   })
   removeDocumentoReferencia(
     @Param('id', ParseIntPipe) id: number,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.removeDocumentoReferencia(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.removeDocumentoReferencia(id, usuarioIdDe(req));
   }
 }

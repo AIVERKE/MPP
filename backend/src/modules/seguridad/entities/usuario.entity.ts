@@ -19,7 +19,8 @@ export class Usuario {
   @Column({ unique: true })
   username: string;
 
-  @Column()
+  /** Hash bcrypt. No se lee por defecto: solo el login lo pide (addSelect). */
+  @Column({ select: false })
   password: string;
 
   @Column({ unique: true })

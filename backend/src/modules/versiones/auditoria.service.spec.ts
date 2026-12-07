@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { AuditoriaService } from './auditoria.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { EntityManager } from 'typeorm';
 import { AuditoriaCambios } from './entities/auditoria-cambios.entity';
 
 const createQueryBuilderMock = () => ({
@@ -17,8 +18,10 @@ const createQueryBuilderMock = () => ({
 const mockRepository = () => ({
   find: jest.fn(),
   findOne: jest.fn(),
-  create: jest.fn((dto) => dto),
-  save: jest.fn((entity) => Promise.resolve({ id_auditoria: 1, ...entity })),
+  create: jest.fn((dto: object) => dto),
+  save: jest.fn((entity: object) =>
+    Promise.resolve({ id_auditoria: 1, ...entity }),
+  ),
   createQueryBuilder: jest.fn(() => createQueryBuilderMock()),
 });
 
@@ -63,13 +66,12 @@ describe('AuditoriaService', () => {
 
   it('should register a change using EntityManager when provided', async () => {
     const managerRepository = {
-      save: jest.fn((entity) =>
+      save: jest.fn((entity: object) =>
         Promise.resolve({ id_auditoria: 2, ...entity }),
       ),
     };
-    const manager = {
-      getRepository: jest.fn().mockReturnValue(managerRepository),
-    } as any;
+    const getRepository = jest.fn().mockReturnValue(managerRepository);
+    const manager = { getRepository } as unknown as EntityManager;
 
     await service.registrarCambio(
       'Procedimiento',
@@ -82,7 +84,7 @@ describe('AuditoriaService', () => {
       manager,
     );
 
-    expect(manager.getRepository).toHaveBeenCalledWith(AuditoriaCambios);
+    expect(getRepository).toHaveBeenCalledWith(AuditoriaCambios);
     expect(managerRepository.save).toHaveBeenCalled();
     expect(repository.save).not.toHaveBeenCalled();
   });

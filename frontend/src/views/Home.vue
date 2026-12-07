@@ -173,6 +173,22 @@ const filteredPublicados = computed(() => {
   });
 });
 
+// La lista completa se necesita para los totales, favoritos y novedades; solo
+// se pinta una página de resultados para no renderizar cientos de tarjetas.
+const RESULTADOS_POR_PAGINA = 10;
+const paginaResultados = ref(1);
+const totalPaginasResultados = computed(() =>
+  Math.max(1, Math.ceil(filteredPublicados.value.length / RESULTADOS_POR_PAGINA)),
+);
+const publicadosPagina = computed(() => {
+  const inicio = (paginaResultados.value - 1) * RESULTADOS_POR_PAGINA;
+  return filteredPublicados.value.slice(inicio, inicio + RESULTADOS_POR_PAGINA);
+});
+// Cualquier cambio de filtros o de datos vuelve a la primera página.
+watch(filteredPublicados, () => {
+  paginaResultados.value = 1;
+});
+
 const totalPublicados = computed(() =>
   publicados.value.filter((p) => PUBLICADOS.includes(p.estado_version)).length,
 );
@@ -521,7 +537,7 @@ const quickAccess = computed(() => [
             </div>
             <v-list v-else lines="three" class="bg-transparent">
               <v-list-item
-                v-for="p in filteredPublicados"
+                v-for="p in publicadosPagina"
                 :key="p.id_procedimiento"
                 class="px-5 border-b"
               >
@@ -566,6 +582,17 @@ const quickAccess = computed(() => [
                 </template>
               </v-list-item>
             </v-list>
+            <div
+              v-if="!loadingConsultor && totalPaginasResultados > 1"
+              class="d-flex justify-center py-3"
+            >
+              <v-pagination
+                v-model="paginaResultados"
+                :length="totalPaginasResultados"
+                density="comfortable"
+                total-visible="7"
+              />
+            </div>
           </v-card-text>
         </v-card>
       </v-col>

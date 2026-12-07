@@ -8,10 +8,12 @@ import { UsuarioRolUnidad } from './entities/usuario-rol-unidad.entity';
 import { Unidad } from '../estructura-organizacional/entities/unidad.entity';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { DenySoloConsultorGuard } from '../auth/guards/deny-solo-consultor.guard';
+import { AuditoriaModule } from '../versiones/auditoria.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Usuario, Rol, UsuarioRolUnidad, Unidad]),
+    AuditoriaModule,
   ],
   controllers: [SeguridadController],
   providers: [SeguridadService, RolesGuard, DenySoloConsultorGuard],

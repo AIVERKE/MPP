@@ -46,10 +46,15 @@ const openDialog = (item = null) => {
 const handleSave = async () => {
   try {
     isSaving.value = true;
+    // El id va en la URL: la API rechaza campos que no están en el DTO.
+    const payload = {
+      nombre_accion: formData.value.nombre_accion,
+      id_figura: formData.value.id_figura,
+    };
     if (mode.value === "create") {
-      await mppStore.saveAccion(formData.value);
+      await mppStore.saveAccion(payload);
     } else {
-      await mppStore.updateAccion(formData.value.id, formData.value);
+      await mppStore.updateAccion(formData.value.id, payload);
     }
     await mppStore.fetchAcciones();
     showDialog.value = false;

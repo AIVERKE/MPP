@@ -25,7 +25,10 @@ import { Cargo } from '../estructura-organizacional/entities/cargo.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
 import { VersionesService } from '../versiones/versiones.service';
 import { SeguridadService } from '../seguridad/seguridad.service';
-import { esEstadoPublicado } from '../seguridad/roles.constants';
+import {
+  ESTADOS_PUBLICADOS,
+  esEstadoPublicado,
+} from '../seguridad/roles.constants';
 import {
   DestinoAuditado,
   eliminarAuditado,
@@ -41,9 +44,27 @@ export type ProcedimientosListFilters = {
   q?: string;
   id_unidad?: number;
   tipo_proceso?: string;
+  page?: number;
+  limit?: number;
 };
+
+/** Tope de procedimientos por página. */
+export const MAX_LIMIT_PROCEDIMIENTOS = 100;
+
+export interface PaginaProcedimientos {
+  data: Procedimiento[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+/** Escapa los comodines de LIKE para buscar el texto tal cual. */
+function escaparLike(texto: string): string {
+  return texto.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
 function cloneEntity<T>(entity: T): T {
-  return JSON.parse(JSON.stringify(entity));
+  return JSON.parse(JSON.stringify(entity)) as T;
 }
 
 /** Campos de cabecera que cuentan como contenido (no estado ni versión). */
@@ -367,63 +388,80 @@ export class ProcesosService {
     }
   }
 
+  /**
+   * Lista de procedimientos con los filtros resueltos en SQL (antes se cargaba
+   * la tabla entera y se filtraba en memoria).
+   *
+   * Sin `page` ni `limit` devuelve el array completo, como siempre, porque
+   * varias pantallas lo necesitan entero. Con alguno de ellos devuelve una
+   * página `{ data, total, page, limit }`, con un máximo de
+   * MAX_LIMIT_PROCEDIMIENTOS elementos.
+   */
   async findAllProcedimientos(
     idUsuario?: number,
     filters?: ProcedimientosListFilters,
-  ): Promise<Procedimiento[]> {
-    const all = await this.procedimientoRepository.find({
-      relations: [
-        'proceso',
-        'proceso.unidades',
-        'proceso.cargoProcesos',
-        'proceso.cargoProcesos.cargo',
-        'instalaciones',
-      ],
-    });
+  ): Promise<Procedimiento[] | PaginaProcedimientos> {
+    const qb = this.procedimientoRepository
+      .createQueryBuilder('procedimiento')
+      .leftJoinAndSelect('procedimiento.proceso', 'proceso')
+      .leftJoinAndSelect('proceso.unidades', 'proceso_unidades')
+      .leftJoinAndSelect('proceso.cargoProcesos', 'cargo_procesos')
+      .leftJoinAndSelect('cargo_procesos.cargo', 'cargo_procesos_cargo')
+      .leftJoinAndSelect('procedimiento.instalaciones', 'instalaciones')
+      .orderBy('procedimiento.id_procedimiento', 'ASC');
 
-    let result = all;
     if (idUsuario) {
       const roleNames = await this.seguridadService.getNombresRoles(idUsuario);
       if (this.seguridadService.esSoloConsultor(roleNames)) {
-        result = result.filter((p) => esEstadoPublicado(p.estado_version));
+        qb.andWhere('procedimiento.estado_version IN (:...publicados)', {
+          publicados: [...ESTADOS_PUBLICADOS],
+        });
       }
     }
 
-    const q = filters?.q?.trim().toLowerCase();
+    const q = filters?.q?.trim();
     if (q) {
-      result = result.filter((p) => {
-        const haystack = [
-          p.nombre,
-          p.codigo,
-          p.proceso?.nombre,
-          p.proceso?.codigo,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(q);
-      });
-    }
-
-    if (filters?.id_unidad != null) {
-      const idUnidad = Number(filters.id_unidad);
-      result = result.filter((p) => {
-        const procUnidades = p.proceso?.unidades || [];
-        const instalaciones = p.instalaciones || [];
-        return (
-          procUnidades.some((u) => u.id_unidad === idUnidad) ||
-          instalaciones.some((u) => u.id_unidad === idUnidad)
-        );
-      });
-    }
-
-    if (filters?.tipo_proceso) {
-      result = result.filter(
-        (p) => p.proceso?.tipo_proceso === filters.tipo_proceso,
+      qb.andWhere(
+        '(procedimiento.nombre ILIKE :q OR procedimiento.codigo ILIKE :q' +
+          ' OR proceso.nombre ILIKE :q OR proceso.codigo ILIKE :q)',
+        { q: `%${escaparLike(q)}%` },
       );
     }
 
-    return result;
+    if (filters?.id_unidad != null) {
+      // EXISTS en lugar de filtrar los joins: así las relaciones devueltas
+      // siguen completas (todas las unidades del proceso, no solo la buscada).
+      qb.andWhere(
+        `(EXISTS (SELECT 1 FROM proceso_unidad pu
+             JOIN "Unidad" u ON u.id_unidad = pu.id_unidad AND u.deleted_at IS NULL
+             WHERE pu.id_proceso = procedimiento.id_proceso AND pu.id_unidad = :idUnidad)
+          OR EXISTS (SELECT 1 FROM procedimiento_instalacion pi
+             JOIN "Unidad" u ON u.id_unidad = pi.id_unidad AND u.deleted_at IS NULL
+             WHERE pi.id_procedimiento = procedimiento.id_procedimiento AND pi.id_unidad = :idUnidad))`,
+        { idUnidad: Number(filters.id_unidad) },
+      );
+    }
+
+    if (filters?.tipo_proceso) {
+      qb.andWhere('proceso.tipo_proceso = :tipo', {
+        tipo: filters.tipo_proceso,
+      });
+    }
+
+    if (filters?.page == null && filters?.limit == null) {
+      return qb.getMany();
+    }
+
+    const page = Math.max(1, Math.trunc(Number(filters.page) || 1));
+    const limit = Math.min(
+      MAX_LIMIT_PROCEDIMIENTOS,
+      Math.max(1, Math.trunc(Number(filters.limit) || 20)),
+    );
+    const [data, total] = await qb
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+    return { data, total, page, limit };
   }
 
   async findOneProcedimiento(

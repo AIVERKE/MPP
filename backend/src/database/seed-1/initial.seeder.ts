@@ -1,7 +1,8 @@
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
-import { DataSource } from 'typeorm';
+import { DataSource, DeepPartial } from 'typeorm';
 import { assertSeedPermitido } from '../seed-guard';
 import * as bcrypt from 'bcrypt';
+import { BCRYPT_ROUNDS } from '../../modules/seguridad/password.constants';
 import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
 import { Rol } from '../../modules/seguridad/entities/rol.entity';
 import { ROLES_MPP_CATALOG } from '../../modules/seguridad/roles.constants';
@@ -35,14 +36,14 @@ export default class InitialSeeder implements Seeder {
       .join(', ');
     await dataSource.query(`TRUNCATE ${tableNames} RESTART IDENTITY CASCADE;`);
 
-    const passwordHash = await bcrypt.hash('password123', 10);
+    const passwordHash = await bcrypt.hash('password123', BCRYPT_ROUNDS);
 
     // ==========================================
     // 1. ROLES Y USUARIOS (catálogo operativo MPP)
     // ==========================================
     const rolRepo = dataSource.getRepository(Rol);
     const roles = await rolRepo.save(
-      ROLES_MPP_CATALOG.map((r) => ({ ...r })) as any[],
+      ROLES_MPP_CATALOG.map((r) => ({ ...r })) as DeepPartial<Rol>[],
     );
 
     const userRepo = dataSource.getRepository(Usuario);
@@ -109,7 +110,7 @@ export default class InitialSeeder implements Seeder {
         nombre: 'Líder de Proyecto',
         descripcion: 'Gestión de tiempos y recursos',
       },
-    ] as any[]);
+    ] as DeepPartial<Cargo>[]);
 
     const isProd = process.env.NODE_ENV === 'production';
 
@@ -196,7 +197,7 @@ export default class InitialSeeder implements Seeder {
           tipo_unidad: 'Asesoría',
           cargos: [cargos[0]],
         },
-      ] as any[]);
+      ] as DeepPartial<Unidad>[]);
     } else {
       console.log(
         'Entorno de producción: se omite el seeding de unidades locales. El servicio MOF se encargará de la sincronización oficial.',
@@ -258,7 +259,7 @@ export default class InitialSeeder implements Seeder {
         descripcion: 'Expansión comercial',
         tipo_proceso: 'Estratégico',
       },
-    ] as any[]);
+    ] as DeepPartial<Proceso>[]);
 
     const procedimientoRepo = dataSource.getRepository(Procedimiento);
     const procedimientos = await procedimientoRepo.save([
@@ -332,7 +333,7 @@ export default class InitialSeeder implements Seeder {
         alcance: 'Comercial',
         proceso: procesos[9],
       },
-    ] as any[]);
+    ] as DeepPartial<Procedimiento>[]);
 
     // ==========================================
     // 4. FLUJO (OPERACIONES, ACTIVIDADES, ACCIONES, TAREAS)
@@ -340,64 +341,64 @@ export default class InitialSeeder implements Seeder {
     const operacionRepo = dataSource.getRepository(Operacion);
     const operaciones = await operacionRepo.save([
       {
-        nombre: 'Revisión de Código',
+        salida: 'Revisión de Código',
         orden: 1,
         procedimiento: procedimientos[0],
       },
       {
-        nombre: 'Preparación de Sala',
+        salida: 'Preparación de Sala',
         orden: 1,
         procedimiento: procedimientos[1],
       },
       {
-        nombre: 'Revisión de Documentos',
+        salida: 'Revisión de Documentos',
         orden: 1,
         procedimiento: procedimientos[2],
       },
       {
-        nombre: 'Diagnóstico Inicial',
+        salida: 'Diagnóstico Inicial',
         orden: 1,
         procedimiento: procedimientos[3],
       },
       {
-        nombre: 'Taller de Lluvia de Ideas',
+        salida: 'Taller de Lluvia de Ideas',
         orden: 1,
         procedimiento: procedimientos[4],
       },
       {
-        nombre: 'Búsqueda de Proveedores',
+        salida: 'Búsqueda de Proveedores',
         orden: 1,
         procedimiento: procedimientos[5],
       },
       {
-        nombre: 'Clasificación de Normas',
+        salida: 'Clasificación de Normas',
         orden: 1,
         procedimiento: procedimientos[6],
       },
       {
-        nombre: 'Recepción de Llamada',
+        salida: 'Recepción de Llamada',
         orden: 1,
         procedimiento: procedimientos[7],
       },
       {
-        nombre: 'Cierre de Sesiones',
+        salida: 'Cierre de Sesiones',
         orden: 1,
         procedimiento: procedimientos[8],
       },
       {
-        nombre: 'Recolección de Datos',
+        salida: 'Recolección de Datos',
         orden: 1,
         procedimiento: procedimientos[9],
       },
-    ] as any[]);
+    ] as DeepPartial<Operacion>[]);
 
     const actividadRepo = dataSource.getRepository(Actividad);
     const actividades = await actividadRepo.save(
-      operaciones.map((op: any, i: number) => ({
+      operaciones.map((op, i) => ({
         descripcion: `Actividad ${i + 1}`,
         orden: 1,
         operacion: op,
-      })) as any[],
+      })) as DeepPartial<Actividad>[],
     );
 
     const figuraRepo = dataSource.getRepository(Figura);
@@ -409,13 +410,11 @@ export default class InitialSeeder implements Seeder {
       { nombre: 'Paralelogramo', codigo: 'paralelogramo', es_oficial: true },
       { nombre: 'Triángulo', codigo: 'triangulo', es_oficial: true },
       { nombre: 'Hexágono', codigo: 'hexagono', es_oficial: true },
-    ] as any[]);
+    ] as DeepPartial<Figura>[]);
 
-    const figuraRectangulo = figuras.find(
-      (f: any) => f.codigo === 'rectangulo',
-    );
-    const figuraCirculo = figuras.find((f: any) => f.codigo === 'circulo');
-    const figuraRombo = figuras.find((f: any) => f.codigo === 'rombo');
+    const figuraRectangulo = figuras.find((f) => f.codigo === 'rectangulo');
+    const figuraCirculo = figuras.find((f) => f.codigo === 'circulo');
+    const figuraRombo = figuras.find((f) => f.codigo === 'rombo');
 
     const accionRepo = dataSource.getRepository(Accion);
     const acciones = await accionRepo.save([
@@ -429,17 +428,17 @@ export default class InitialSeeder implements Seeder {
       { nombre_accion: 'Ejecutar', figura: figuraRectangulo },
       { nombre_accion: 'Notificar', figura: figuraRectangulo },
       { nombre_accion: 'Archivar', figura: figuraCirculo },
-    ] as any[]);
+    ] as DeepPartial<Accion>[]);
 
     const tareaRepo = dataSource.getRepository(Tarea);
     await tareaRepo.save(
-      actividades.map((act: any, i: number) => ({
+      actividades.map((act, i) => ({
         descripcion: `Descripción de tarea ${i + 1}`,
         texto_figura: `Tarea ${i + 1}`,
         orden: 1,
         actividad: act,
         accion: acciones[i % 10],
-      })) as any[],
+      })) as DeepPartial<Tarea>[],
     );
 
     // ==========================================
@@ -447,30 +446,30 @@ export default class InitialSeeder implements Seeder {
     // ==========================================
     const reqRepo = dataSource.getRepository(Requisitos);
     await reqRepo.save(
-      operaciones.map((op: any, i: number) => ({
+      operaciones.map((op, i) => ({
         nombre: `Requisito ${i + 1}`,
         descripcion: 'Obligatorio',
         operacion: op,
-      })) as any[],
+      })) as DeepPartial<Requisitos>[],
     );
 
     const riesgoRepo = dataSource.getRepository(Riesgo);
     await riesgoRepo.save(
-      operaciones.map((op: any, i: number) => ({
+      operaciones.map((op, i) => ({
         nombre: `Riesgo ${i + 1}`,
         impacto: 'Alto',
         probabilidad: 'Media',
         operacion: op,
-      })) as any[],
+      })) as DeepPartial<Riesgo>[],
     );
 
     const controlRepo = dataSource.getRepository(Control);
     await controlRepo.save(
-      operaciones.map((op: any, i: number) => ({
+      operaciones.map((op, i) => ({
         nombre: `Control ${i + 1}`,
         descripcion: 'Mitigación automática',
         operacion: op,
-      })) as any[],
+      })) as DeepPartial<Control>[],
     );
 
     // ==========================================
@@ -480,45 +479,41 @@ export default class InitialSeeder implements Seeder {
     const equipos = await equipoRepo.save([
       {
         nombre: 'Laptop Dell XPS',
-        codigo: 'EQ-001',
         descripcion: 'Para desarrollo',
       },
       {
         nombre: 'Servidor ProLiant',
-        codigo: 'EQ-002',
         descripcion: 'Host de BD',
       },
       { nombre: 'Switch Cisco', codigo: 'EQ-003', descripcion: 'Red Core' },
       {
         nombre: 'Monitor 27"',
-        codigo: 'EQ-004',
         descripcion: 'Doble pantalla',
       },
       { nombre: 'Impresora Laser', codigo: 'EQ-005', descripcion: 'RRHH' },
       {
         nombre: 'Router Ubiquiti',
-        codigo: 'EQ-006',
         descripcion: 'WiFi Oficina',
       },
       { nombre: 'Tablet iPad', codigo: 'EQ-007', descripcion: 'Diseño' },
       { nombre: 'UPS 3KVA', codigo: 'EQ-008', descripcion: 'Respaldo energía' },
       { nombre: 'Scanner 3D', codigo: 'EQ-009', descripcion: 'Prototipado' },
       { nombre: 'Cámara 4K', codigo: 'EQ-010', descripcion: 'Videollamadas' },
-    ] as any[]);
+    ] as DeepPartial<Equipo>[]);
 
     const siRepo = dataSource.getRepository(SistemaInformacion);
     const sis = await siRepo.save([
-      { nombre: 'Jira', version: '8.0', descripcion: 'Gestión de tickets' },
-      { nombre: 'GitHub', version: 'Cloud', descripcion: 'Repositorios' },
-      { nombre: 'Slack', version: '4.2', descripcion: 'Comunicación' },
-      { nombre: 'Confluence', version: '7.1', descripcion: 'Wiki' },
-      { nombre: 'Figma', version: 'Desktop', descripcion: 'Diseño UI' },
-      { nombre: 'Zoom', version: '5.0', descripcion: 'Reuniones' },
-      { nombre: 'PostgreSQL', version: '15', descripcion: 'Motor de BD' },
-      { nombre: 'Redis', version: '7', descripcion: 'Cache' },
-      { nombre: 'Docker', version: '24', descripcion: 'Contenedores' },
-      { nombre: 'VS Code', version: '1.80', descripcion: 'IDE' },
-    ] as any[]);
+      { nombre: 'Jira', version: '8.0' },
+      { nombre: 'GitHub', version: 'Cloud' },
+      { nombre: 'Slack', version: '4.2' },
+      { nombre: 'Confluence', version: '7.1' },
+      { nombre: 'Figma', version: 'Desktop' },
+      { nombre: 'Zoom', version: '5.0' },
+      { nombre: 'PostgreSQL', version: '15' },
+      { nombre: 'Redis', version: '7' },
+      { nombre: 'Docker', version: '24' },
+      { nombre: 'VS Code', version: '1.80' },
+    ] as DeepPartial<SistemaInformacion>[]);
 
     // Relaciones adicionales M:N desde el lado que tiene el JoinTable
     equipos[0].procedimientos = [procedimientos[0]];
@@ -542,7 +537,7 @@ export default class InitialSeeder implements Seeder {
       { nombre: 'HIPAA', descripcion: 'Salud USA' },
       { nombre: 'COBIT', descripcion: 'Gobierno IT' },
       { nombre: 'ITIL v4', descripcion: 'Servicios IT' },
-    ] as any[]);
+    ] as DeepPartial<Normativa>[]);
 
     const indicadorRepo = dataSource.getRepository(Indicador);
     await indicadorRepo.save([
@@ -580,7 +575,7 @@ export default class InitialSeeder implements Seeder {
         formula: 'Lineas cubiertas',
         meta: '> 80%',
       },
-    ] as any[]);
+    ] as DeepPartial<Indicador>[]);
 
     console.log('Seed-1 completado con éxito! 🚀');
   }

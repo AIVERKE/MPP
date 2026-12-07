@@ -10,7 +10,7 @@ export interface VersionamientoResult {
 }
 
 function cloneEntity<T>(entity: T): T {
-  return JSON.parse(JSON.stringify(entity));
+  return JSON.parse(JSON.stringify(entity)) as T;
 }
 
 @Injectable()

@@ -11,7 +11,7 @@ import {
   Req,
   Query,
 } from '@nestjs/common';
-import { ProcesosService } from './procesos.service';
+import { MAX_LIMIT_PROCEDIMIENTOS, ProcesosService } from './procesos.service';
 import {
   ApiTags,
   ApiOperation,
@@ -31,8 +31,10 @@ import {
   CreateCargoProcesoDto,
   UpdateCargoProcesoDto,
 } from './dto/cargo-proceso.dto';
-
-type RequestConUsuario = { user?: { userId?: number | string } };
+import {
+  type RequestConUsuario,
+  usuarioIdDe,
+} from '../auth/interfaces/request-con-usuario';
 
 @ApiTags('Procesos')
 @Controller('procesos')
@@ -47,11 +49,11 @@ export class ProcesosController {
   @ApiOperation({ summary: 'Crear un nuevo proceso' })
   @ApiResponse({ status: 201, description: 'Proceso creado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createProceso(@Body() createDto: CreateProcesoDto, @Req() req: any) {
-    return this.service.createProceso(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createProceso(
+    @Body() createDto: CreateProcesoDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createProceso(createDto, usuarioIdDe(req));
   }
 
   @Get('procesos')
@@ -86,13 +88,9 @@ export class ProcesosController {
   updateProceso(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateProcesoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateProceso(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateProceso(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -102,11 +100,11 @@ export class ProcesosController {
   @ApiParam({ name: 'id', description: 'ID del proceso' })
   @ApiResponse({ status: 200, description: 'Proceso eliminado exitosamente.' })
   @ApiResponse({ status: 404, description: 'Proceso no encontrado.' })
-  removeProceso(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeProceso(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeProceso(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeProceso(id, usuarioIdDe(req));
   }
 
   // --- Procedimientos ---
@@ -122,12 +120,9 @@ export class ProcesosController {
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   createProcedimiento(
     @Body() createDto: CreateProcedimientoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.createProcedimiento(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.createProcedimiento(createDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -138,21 +133,39 @@ export class ProcesosController {
   @ApiQuery({ name: 'q', required: false, type: String })
   @ApiQuery({ name: 'id_unidad', required: false, type: Number })
   @ApiQuery({ name: 'tipo_proceso', required: false, type: String })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description:
+      'Con page o limit la respuesta es { data, total, page, limit }',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: `Máximo ${MAX_LIMIT_PROCEDIMIENTOS}. Sin page ni limit se devuelve el array completo`,
+  })
   @ApiResponse({
     status: 200,
     description: 'Lista de procedimientos obtenida exitosamente.',
   })
   findAllProcedimientos(
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
     @Query('q') q?: string,
     @Query('id_unidad', new ParseIntPipe({ optional: true }))
     id_unidad?: number,
     @Query('tipo_proceso') tipo_proceso?: string,
+    @Query('page', new ParseIntPipe({ optional: true })) page?: number,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
   ) {
-    return this.service.findAllProcedimientos(
-      req.user?.userId ? Number(req.user.userId) : undefined,
-      { q, id_unidad, tipo_proceso },
-    );
+    return this.service.findAllProcedimientos(usuarioIdDe(req), {
+      q,
+      id_unidad,
+      tipo_proceso,
+      page,
+      limit,
+    });
   }
 
   @ApiBearerAuth()
@@ -168,14 +181,14 @@ export class ProcesosController {
   @ApiResponse({ status: 404, description: 'Procedimiento no encontrado.' })
   findHistorialVersionesProcedimiento(
     @Param('id', ParseIntPipe) id: number,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
     @Query('page', new ParseIntPipe({ optional: true })) page?: number,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
   ) {
     return this.service.findHistorialVersionesProcedimiento(
       id,
       { page, limit },
-      req.user?.userId ? Number(req.user.userId) : undefined,
+      usuarioIdDe(req),
     );
   }
 
@@ -185,11 +198,11 @@ export class ProcesosController {
   @ApiParam({ name: 'id', description: 'ID del procedimiento' })
   @ApiResponse({ status: 200, description: 'Procedimiento encontrado.' })
   @ApiResponse({ status: 404, description: 'Procedimiento no encontrado.' })
-  findOneProcedimiento(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.findOneProcedimiento(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  findOneProcedimiento(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.findOneProcedimiento(id, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -205,13 +218,9 @@ export class ProcesosController {
   updateProcedimiento(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateProcedimientoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateProcedimiento(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateProcedimiento(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -240,11 +249,7 @@ export class ProcesosController {
     @Body() dto: CambiarEstadoProcedimientoDto,
     @Req() req: RequestConUsuario,
   ) {
-    return this.service.cambiarEstado(
-      id,
-      dto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.cambiarEstado(id, dto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -258,10 +263,7 @@ export class ProcesosController {
     @Param('id', ParseIntPipe) id: number,
     @Req() req: RequestConUsuario,
   ) {
-    return this.service.transicionesDisponibles(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.transicionesDisponibles(id, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -283,10 +285,7 @@ export class ProcesosController {
     @Param('id', ParseIntPipe) id: number,
     @Req() req: RequestConUsuario,
   ) {
-    return this.service.crearNuevaVersion(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.crearNuevaVersion(id, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -299,11 +298,11 @@ export class ProcesosController {
     description: 'Procedimiento eliminado exitosamente.',
   })
   @ApiResponse({ status: 404, description: 'Procedimiento no encontrado.' })
-  removeProcedimiento(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeProcedimiento(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeProcedimiento(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeProcedimiento(id, usuarioIdDe(req));
   }
 
   // --- CargoProcesos (Relaciones) ---
@@ -315,12 +314,9 @@ export class ProcesosController {
   @ApiResponse({ status: 201, description: 'Relación creada exitosamente.' })
   createCargoProceso(
     @Body() createDto: CreateCargoProcesoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.createCargoProceso(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.createCargoProceso(createDto, usuarioIdDe(req));
   }
 
   @Get('cargo-procesos')
@@ -344,13 +340,9 @@ export class ProcesosController {
   updateCargoProceso(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateCargoProcesoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateCargoProceso(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateCargoProceso(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -360,10 +352,10 @@ export class ProcesosController {
     summary: 'Eliminar una relación Cargo-Proceso (Borrado lógico)',
   })
   @ApiParam({ name: 'id', description: 'ID de la relación' })
-  removeCargoProceso(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeCargoProceso(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeCargoProceso(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeCargoProceso(id, usuarioIdDe(req));
   }
 }

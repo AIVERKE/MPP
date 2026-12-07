@@ -109,7 +109,7 @@ export class FlujoService {
   ): Promise<Figura> {
     if (!esFormaSoportada(createDto.codigo)) {
       throw new BadRequestException(
-        `Forma no soportada: ${createDto.codigo}. Use una de las formas oficiales.`,
+        `Forma no soportada: ${String(createDto.codigo)}. Use una de las formas oficiales.`,
       );
     }
     return this.dataSource.transaction(async (m) => {
@@ -173,7 +173,7 @@ export class FlujoService {
         !esFormaSoportada(updateDto.codigo)
       ) {
         throw new BadRequestException(
-          `Forma no soportada: ${updateDto.codigo}. Use una de las formas oficiales.`,
+          `Forma no soportada: ${String(updateDto.codigo)}. Use una de las formas oficiales.`,
         );
       }
       Object.assign(registro, updateDto);

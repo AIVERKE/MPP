@@ -23,6 +23,10 @@ import { CreateIndicadorDto, UpdateIndicadorDto } from './dto/indicador.dto';
 import { Normativa } from './entities/normativa.entity';
 import { Indicador } from './entities/indicador.entity';
 import { DenySoloConsultorGuard } from '../auth/guards/deny-solo-consultor.guard';
+import {
+  type RequestConUsuario,
+  usuarioIdDe,
+} from '../auth/interfaces/request-con-usuario';
 
 @ApiTags('Marco Normativo y Calidad')
 @Controller('calidad')
@@ -44,11 +48,11 @@ export class CalidadController {
   })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   @ApiResponse({ status: 409, description: 'Conflicto de duplicidad.' })
-  createNormativa(@Body() createDto: CreateNormativaDto, @Req() req: any) {
-    return this.service.createNormativa(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createNormativa(
+    @Body() createDto: CreateNormativaDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createNormativa(createDto, usuarioIdDe(req));
   }
 
   @Get('normativas')
@@ -90,13 +94,9 @@ export class CalidadController {
   updateNormativa(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateNormativaDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateNormativa(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateNormativa(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -110,11 +110,11 @@ export class CalidadController {
     type: Normativa,
   })
   @ApiResponse({ status: 404, description: 'Normativa no encontrada.' })
-  removeNormativa(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeNormativa(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeNormativa(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeNormativa(id, usuarioIdDe(req));
   }
 
   // ============================
@@ -132,11 +132,11 @@ export class CalidadController {
   })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   @ApiResponse({ status: 409, description: 'Conflicto de duplicidad.' })
-  createIndicador(@Body() createDto: CreateIndicadorDto, @Req() req: any) {
-    return this.service.createIndicador(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createIndicador(
+    @Body() createDto: CreateIndicadorDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createIndicador(createDto, usuarioIdDe(req));
   }
 
   @Get('indicadores')
@@ -178,13 +178,9 @@ export class CalidadController {
   updateIndicador(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateIndicadorDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateIndicador(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateIndicador(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -198,10 +194,10 @@ export class CalidadController {
     type: Indicador,
   })
   @ApiResponse({ status: 404, description: 'Indicador no encontrado.' })
-  removeIndicador(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeIndicador(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeIndicador(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeIndicador(id, usuarioIdDe(req));
   }
 }

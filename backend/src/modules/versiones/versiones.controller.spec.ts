@@ -34,7 +34,7 @@ describe('VersionesController', () => {
   });
 
   it('should call findAll on service with query parameters', async () => {
-    const req = { user: { userId: 1 } };
+    const req = { user: { userId: 1, username: 'u1', roles: [] } };
     await controller.findAll(req, 1, 10);
     expect(service.findAll).toHaveBeenCalledWith({
       page: 1,
@@ -49,7 +49,7 @@ describe('VersionesController', () => {
   });
 
   it('should pass id_registro_original to findAll', async () => {
-    const req = { user: { userId: 1 } };
+    const req = { user: { userId: 1, username: 'u1', roles: [] } };
     await controller.findAll(
       req,
       1,
@@ -67,7 +67,7 @@ describe('VersionesController', () => {
   });
 
   it('should call findOne on service with id', async () => {
-    const req = { user: { userId: 1 } };
+    const req = { user: { userId: 1, username: 'u1', roles: [] } };
     await controller.findOne(5, req);
     expect(service.findOne).toHaveBeenCalledWith(5);
   });

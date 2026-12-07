@@ -184,7 +184,9 @@ export class MofService implements OnModuleInit {
       return response.data.data || [];
     } catch (error: unknown) {
       // Si es un 404, simplemente la unidad no tiene personal asignado en el MOF
-      if ((error as any).response?.status === 404) {
+      if (
+        (error as { response?: { status?: number } }).response?.status === 404
+      ) {
         this.logger.warn(
           `Unidad ${id_unidad} no tiene personal registrado en el MOF (404).`,
         );

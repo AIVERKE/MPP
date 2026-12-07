@@ -1,6 +1,7 @@
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { BCRYPT_ROUNDS } from '../../modules/seguridad/password.constants';
 import { describirPassword, passwordAdminSeed } from '../seed-guard';
 import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
 import { Rol } from '../../modules/seguridad/entities/rol.entity';
@@ -48,7 +49,7 @@ export default class AdminDefaultSeeder implements Seeder {
     admin.username = ADMIN_CORREO;
     admin.correo = ADMIN_CORREO;
     const password = passwordAdminSeed(ADMIN_PASSWORD_DESARROLLO);
-    admin.password = await bcrypt.hash(password.password, 10);
+    admin.password = await bcrypt.hash(password.password, BCRYPT_ROUNDS);
     admin.activo = true;
     admin.deletedAt = null;
     admin.roles = [
