@@ -8,16 +8,22 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   DeleteDateColumn,
+  Index,
 } from 'typeorm';
 import { Unidad } from '../../estructura-organizacional/entities/unidad.entity';
 import { CargoProceso } from './cargo-proceso.entity';
 
+@Index('UQ_Proceso_codigo_activo', ['codigo'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 @Entity('Proceso')
 export class Proceso {
   @PrimaryGeneratedColumn()
   id_proceso: number;
 
-  @Column({ unique: true, nullable: true })
+  // Único entre registros activos: ver índice UQ_*_codigo_activo.
+  @Column({ nullable: true })
   codigo: string;
 
   @Column()

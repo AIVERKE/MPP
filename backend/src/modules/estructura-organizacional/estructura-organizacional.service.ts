@@ -15,6 +15,7 @@ import {
   CreateInstalacionDto,
   UpdateInstalacionDto,
 } from './dto/instalacion.dto';
+import { aplicarCambios } from '../../common/aplicar-cambios.util';
 
 @Injectable()
 export class EstructuraOrganizacionalService {
@@ -185,7 +186,9 @@ export class EstructuraOrganizacionalService {
       }
     }
 
-    Object.assign(instalacion, updateInstalacionDto);
+    aplicarCambios(instalacion, updateInstalacionDto, {
+      id_unidad: 'unidad',
+    });
     await this.instalacionRepository.save(instalacion);
     return await this.findOneInstalacion(id);
   }

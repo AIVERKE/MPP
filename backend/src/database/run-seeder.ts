@@ -2,17 +2,34 @@ import { DataSource, DataSourceOptions } from 'typeorm';
 import { runSeeders, SeederOptions } from 'typeorm-extension';
 import { config } from 'dotenv';
 import { join } from 'path';
+import { esProduccion } from './seed-guard';
 
 config();
 
 async function run() {
-  const seederPath = process.argv[2];
+  const args = process.argv.slice(2);
+  const seederPath = args.find((a) => !a.startsWith('--'));
+  const force = args.includes('--force');
 
   if (!seederPath) {
     console.error(
       'Error: Debes proporcionar la ruta del seeder. Ejemplo: src/database/seed-1/initial.seeder.ts',
     );
     process.exit(1);
+  }
+
+  // Los seeders pueden vaciar tablas o reescribir datos: en producción
+  // solo se ejecutan si se pide de forma explícita.
+  if (esProduccion()) {
+    if (!force) {
+      console.error(
+        `Error: NODE_ENV=production. Para ejecutar ${seederPath} igualmente, añade --force ` +
+          '(npm run seed -- <ruta> --force) y asegúrate de tener una copia de seguridad.',
+      );
+      process.exit(1);
+    }
+    process.env.SEED_FORCE = 'true';
+    console.warn(`Aviso: ejecutando ${seederPath} en producción (--force).`);
   }
 
   const options: DataSourceOptions & SeederOptions = {

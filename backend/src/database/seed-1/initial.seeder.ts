@@ -1,5 +1,6 @@
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
 import { DataSource } from 'typeorm';
+import { assertSeedPermitido } from '../seed-guard';
 import * as bcrypt from 'bcrypt';
 import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
 import { Rol } from '../../modules/seguridad/entities/rol.entity';
@@ -26,6 +27,7 @@ export default class InitialSeeder implements Seeder {
     dataSource: DataSource,
     _factoryManager: SeederFactoryManager,
   ): Promise<any> {
+    assertSeedPermitido('seed-1 vacía TODAS las tablas (TRUNCATE)');
     // Limpiar tablas (Trunca con CASCADE para manejar las FK)
     const entities = dataSource.entityMetadatas;
     const tableNames = entities

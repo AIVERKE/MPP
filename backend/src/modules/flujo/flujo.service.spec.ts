@@ -1,6 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { FlujoService } from './flujo.service';
 import { Operacion } from './entities/operacion.entity';
 import { Actividad } from './entities/actividad.entity';
@@ -14,14 +19,18 @@ import { Cargo } from '../estructura-organizacional/entities/cargo.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
 import { SeguridadService } from '../seguridad/seguridad.service';
 
-const mockRepository = () => ({
+const mockRepository = (target: unknown) => ({
+  target,
   find: jest.fn(),
   findOne: jest.fn(),
-  create: jest.fn(),
+  count: jest.fn().mockResolvedValue(0),
+  create: jest.fn((dto: object) => ({ ...dto })),
   save: jest.fn(),
   softRemove: jest.fn(),
   query: jest.fn(),
 });
+
+type RepoMock = ReturnType<typeof mockRepository>;
 
 const mockAuditoriaService = () => ({
   registrarCambio: jest.fn(),
@@ -33,40 +42,53 @@ const mockSeguridadService = () => ({
 
 describe('FlujoService', () => {
   let service: FlujoService;
-  let figuraRepo: ReturnType<typeof mockRepository>;
-  let operacionRepo: ReturnType<typeof mockRepository>;
-  let operacionCargoRepo: ReturnType<typeof mockRepository>;
-  let cargoRepo: ReturnType<typeof mockRepository>;
+  let figuraRepo: RepoMock;
+  let accionRepo: RepoMock;
+  let operacionRepo: RepoMock;
+  let operacionCargoRepo: RepoMock;
+  let tareaRepo: RepoMock;
+  let condicionRepo: RepoMock;
+  let cargoRepo: RepoMock;
+  let auditoria: ReturnType<typeof mockAuditoriaService>;
+  /** Manager de la transacción: devuelve el mismo mock de cada repositorio. */
+  let manager: { getRepository: jest.Mock };
 
   beforeEach(async () => {
-    figuraRepo = mockRepository();
-    operacionRepo = mockRepository();
-    operacionCargoRepo = mockRepository();
-    cargoRepo = mockRepository();
+    const repos = [
+      Operacion,
+      Actividad,
+      Accion,
+      Figura,
+      OperacionCargo,
+      Tarea,
+      CondicionTarea,
+      Procedimiento,
+      Cargo,
+    ].map((entidad) => [entidad, mockRepository(entidad)] as const);
+    const repoDe = new Map<unknown, RepoMock>(repos);
+    figuraRepo = repoDe.get(Figura)!;
+    accionRepo = repoDe.get(Accion)!;
+    operacionRepo = repoDe.get(Operacion)!;
+    operacionCargoRepo = repoDe.get(OperacionCargo)!;
+    tareaRepo = repoDe.get(Tarea)!;
+    condicionRepo = repoDe.get(CondicionTarea)!;
+    cargoRepo = repoDe.get(Cargo)!;
+    auditoria = mockAuditoriaService();
+    manager = { getRepository: jest.fn((target) => repoDe.get(target)) };
+    const dataSource = {
+      transaction: jest.fn((cb: (m: unknown) => unknown) => cb(manager)),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         FlujoService,
-        { provide: getRepositoryToken(Operacion), useValue: operacionRepo },
-        { provide: getRepositoryToken(Actividad), useValue: mockRepository() },
-        { provide: getRepositoryToken(Accion), useValue: mockRepository() },
-        { provide: getRepositoryToken(Figura), useValue: figuraRepo },
-        {
-          provide: getRepositoryToken(OperacionCargo),
-          useValue: operacionCargoRepo,
-        },
-        { provide: getRepositoryToken(Tarea), useValue: mockRepository() },
-        {
-          provide: getRepositoryToken(CondicionTarea),
-          useValue: mockRepository(),
-        },
-        {
-          provide: getRepositoryToken(Procedimiento),
-          useValue: mockRepository(),
-        },
-        { provide: getRepositoryToken(Cargo), useValue: cargoRepo },
-        { provide: AuditoriaService, useValue: mockAuditoriaService() },
+        ...repos.map(([entidad, repo]) => ({
+          provide: getRepositoryToken(entidad),
+          useValue: repo,
+        })),
+        { provide: AuditoriaService, useValue: auditoria },
         { provide: SeguridadService, useValue: mockSeguridadService() },
+        { provide: DataSource, useValue: dataSource },
       ],
     }).compile();
 
@@ -199,6 +221,105 @@ describe('FlujoService', () => {
       await service.createOperacionCargo(sinUnidad);
 
       expect(cargoRepo.query).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updates con FK (la relación cargada no pisa el id nuevo)', () => {
+    it('updateTarea persiste el cambio de acción', async () => {
+      const tarea = {
+        id_tarea: 1,
+        id_actividad: 10,
+        id_accion: 1,
+        actividad: { id_actividad: 10 },
+        accion: { id_accion: 1 },
+      };
+      tareaRepo.findOne.mockResolvedValue(tarea);
+      accionRepo.findOne.mockResolvedValue({ id_accion: 2 });
+      tareaRepo.save.mockImplementation((t: object) => Promise.resolve(t));
+
+      await service.updateTarea(1, { id_accion: 2 });
+
+      const [[guardada]] = tareaRepo.save.mock.calls as Array<
+        [Record<string, unknown>]
+      >;
+      expect(guardada.id_accion).toBe(2);
+      // Sin la relación vieja, TypeORM usa la columna id_accion.
+      expect(guardada).not.toHaveProperty('accion');
+      // La actividad no cambia, su relación se conserva.
+      expect(guardada.actividad).toEqual({ id_actividad: 10 });
+    });
+
+    it('guarda y audita dentro de la misma transacción', async () => {
+      tareaRepo.findOne.mockResolvedValue({ id_tarea: 1, id_accion: 1 });
+      accionRepo.findOne.mockResolvedValue({ id_accion: 2 });
+
+      await service.updateTarea(1, { id_accion: 2 });
+
+      const args = auditoria.registrarCambio.mock.calls[0] as unknown[];
+      expect(args[args.length - 1]).toBe(manager);
+    });
+  });
+
+  describe('borrados de catálogo en uso', () => {
+    it('rechaza borrar una figura que usan acciones', async () => {
+      figuraRepo.findOne.mockResolvedValue({
+        id_figura: 20,
+        es_oficial: false,
+      });
+      accionRepo.count.mockResolvedValue(3);
+
+      await expect(service.removeFigura(20)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(figuraRepo.softRemove).not.toHaveBeenCalled();
+    });
+
+    it('rechaza borrar una acción que usan tareas', async () => {
+      accionRepo.findOne.mockResolvedValue({ id_accion: 5 });
+      tareaRepo.count.mockResolvedValue(1);
+
+      await expect(service.removeAccion(5)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(accionRepo.softRemove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('destinos de una condición', () => {
+    const dto = {
+      id_tarea: 1,
+      tipo_condicion: 'if' as const,
+      expresion_condicion: '¿Aprobado?',
+    };
+
+    it('rechaza que la tarea siguiente sea la propia tarea', async () => {
+      tareaRepo.query.mockResolvedValue([{ id: 7 }]);
+
+      await expect(
+        service.createCondicion({ ...dto, id_tarea_siguiente_if: 1 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(condicionRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('rechaza un destino de otro procedimiento', async () => {
+      tareaRepo.query
+        .mockResolvedValueOnce([{ id: 7 }]) // procedimiento de la tarea
+        .mockResolvedValueOnce([{ id: 8 }]); // procedimiento del destino
+
+      await expect(
+        service.createCondicion({ ...dto, id_tarea_siguiente_else: 2 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(condicionRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('acepta un destino del mismo procedimiento', async () => {
+      tareaRepo.query.mockResolvedValue([{ id: 7 }]);
+      condicionRepo.save.mockResolvedValue({ id_condicion: 3 });
+      condicionRepo.findOne.mockResolvedValue({ id_condicion: 3 });
+
+      await service.createCondicion({ ...dto, id_tarea_siguiente_if: 2 });
+
+      expect(condicionRepo.save).toHaveBeenCalled();
     });
   });
 });

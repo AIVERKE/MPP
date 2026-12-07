@@ -2,10 +2,11 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Operacion } from './entities/operacion.entity';
 import { Actividad } from './entities/actividad.entity';
 import { Accion } from './entities/accion.entity';
@@ -32,9 +33,16 @@ import { AuditoriaService } from '../versiones/auditoria.service';
 import { SeguridadService } from '../seguridad/seguridad.service';
 import { esEstadoPublicado } from '../seguridad/roles.constants';
 import { esFormaSoportada } from './figuras.constants';
+import { aplicarCambios } from '../../common/aplicar-cambios.util';
+import {
+  ContextoCascada,
+  borrarActividades,
+  borrarOperaciones,
+  borrarTareas,
+} from './flujo-cascada';
 
 function cloneEntity<T>(entity: T): T {
-  return JSON.parse(JSON.stringify(entity));
+  return JSON.parse(JSON.stringify(entity)) as T;
 }
 
 @Injectable()
@@ -60,7 +68,20 @@ export class FlujoService {
     private readonly cargoRepository: Repository<Cargo>,
     private readonly auditoriaService: AuditoriaService,
     private readonly seguridadService: SeguridadService,
+    private readonly dataSource: DataSource,
   ) {}
+
+  /** Repositorio de la transacción si la hay; si no, el inyectado. */
+  private repo<T extends object>(
+    fallback: Repository<T>,
+    m?: EntityManager,
+  ): Repository<T> {
+    return m ? m.getRepository<T>(fallback.target) : fallback;
+  }
+
+  private ctx(m: EntityManager, idUsuario?: number): ContextoCascada {
+    return { manager: m, auditoria: this.auditoriaService, idUsuario };
+  }
 
   // --- Figuras ---
 
@@ -73,21 +94,23 @@ export class FlujoService {
         `Forma no soportada: ${createDto.codigo}. Use una de las formas oficiales.`,
       );
     }
-    const registro = this.figuraRepository.create({
-      ...createDto,
-      es_oficial: false,
+    return this.dataSource.transaction(async (m) => {
+      const repo = this.repo(this.figuraRepository, m);
+      const registro = repo.create({ ...createDto, es_oficial: false });
+      const saved = await repo.save(registro);
+      const postSnapshot = await this.findOneFigura(saved.id_figura, m);
+      await this.auditoriaService.registrarCambio(
+        'Figura',
+        saved.id_figura,
+        'CREATE',
+        {},
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
     });
-    const saved = await this.figuraRepository.save(registro);
-    const postSnapshot = await this.findOneFigura(saved.id_figura);
-    await this.auditoriaService.registrarCambio(
-      'Figura',
-      saved.id_figura,
-      'CREATE',
-      {},
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
   }
 
   async findAllFiguras(): Promise<Figura[]> {
@@ -96,8 +119,8 @@ export class FlujoService {
     });
   }
 
-  async findOneFigura(id: number): Promise<Figura> {
-    const registro = await this.figuraRepository.findOne({
+  async findOneFigura(id: number, m?: EntityManager): Promise<Figura> {
+    const registro = await this.repo(this.figuraRepository, m).findOne({
       where: { id_figura: id },
     });
     if (!registro) {
@@ -115,7 +138,10 @@ export class FlujoService {
     const preSnapshot = cloneEntity(registro);
 
     if (registro.es_oficial) {
-      if (updateDto.codigo !== undefined && updateDto.codigo !== registro.codigo) {
+      if (
+        updateDto.codigo !== undefined &&
+        updateDto.codigo !== registro.codigo
+      ) {
         throw new ForbiddenException(
           'No se puede cambiar el tipo de forma de una figura oficial',
         );
@@ -124,7 +150,10 @@ export class FlujoService {
         registro.nombre = updateDto.nombre;
       }
     } else {
-      if (updateDto.codigo !== undefined && !esFormaSoportada(updateDto.codigo)) {
+      if (
+        updateDto.codigo !== undefined &&
+        !esFormaSoportada(updateDto.codigo)
+      ) {
         throw new BadRequestException(
           `Forma no soportada: ${updateDto.codigo}. Use una de las formas oficiales.`,
         );
@@ -133,17 +162,21 @@ export class FlujoService {
       registro.es_oficial = false;
     }
 
-    await this.figuraRepository.save(registro);
-    const postSnapshot = await this.findOneFigura(id);
-    await this.auditoriaService.registrarCambio(
-      'Figura',
-      id,
-      'UPDATE',
-      preSnapshot,
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    return this.dataSource.transaction(async (m) => {
+      await this.repo(this.figuraRepository, m).save(registro);
+      const postSnapshot = await this.findOneFigura(id, m);
+      await this.auditoriaService.registrarCambio(
+        'Figura',
+        id,
+        'UPDATE',
+        preSnapshot,
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async removeFigura(id: number, idUsuario?: number): Promise<void> {
@@ -153,57 +186,70 @@ export class FlujoService {
         'Las figuras oficiales del catálogo base no se pueden eliminar',
       );
     }
+    const enUso = await this.accionRepository.count({
+      where: { id_figura: id },
+    });
+    if (enUso > 0) {
+      throw new ConflictException(
+        `La figura está en uso por ${enUso} acción(es); reasígnelas antes de eliminarla`,
+      );
+    }
     const preSnapshot = cloneEntity(registro);
-    await this.figuraRepository.softRemove(registro);
-    await this.auditoriaService.registrarCambio(
-      'Figura',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
-      idUsuario,
-    );
+    await this.dataSource.transaction(async (m) => {
+      await this.repo(this.figuraRepository, m).softRemove(registro);
+      await this.auditoriaService.registrarCambio(
+        'Figura',
+        id,
+        'DELETE',
+        preSnapshot,
+        null,
+        idUsuario,
+        undefined,
+        m,
+      );
+    });
   }
 
   // --- Acciones ---
+
+  private async assertFiguraExiste(id_figura: number): Promise<void> {
+    const exist = await this.figuraRepository.findOne({
+      where: { id_figura },
+    });
+    if (!exist) {
+      throw new BadRequestException(`Figura con ID ${id_figura} no encontrada`);
+    }
+  }
 
   async createAccion(
     createDto: CreateAccionDto,
     idUsuario?: number,
   ): Promise<Accion> {
-    const { id_figura } = createDto;
-
-    if (id_figura) {
-      const exist = await this.figuraRepository.findOne({
-        where: { id_figura },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Figura con ID ${id_figura} no encontrada`,
-        );
-      }
-    }
-
-    const registro = this.accionRepository.create(createDto);
-    const saved = await this.accionRepository.save(registro);
-    const postSnapshot = await this.findOneAccion(saved.id_accion);
-    await this.auditoriaService.registrarCambio(
-      'Accion',
-      saved.id_accion,
-      'CREATE',
-      {},
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    await this.assertFiguraExiste(createDto.id_figura);
+    return this.dataSource.transaction(async (m) => {
+      const repo = this.repo(this.accionRepository, m);
+      const saved = await repo.save(repo.create(createDto));
+      const postSnapshot = await this.findOneAccion(saved.id_accion, m);
+      await this.auditoriaService.registrarCambio(
+        'Accion',
+        saved.id_accion,
+        'CREATE',
+        {},
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async findAllAcciones(): Promise<Accion[]> {
     return await this.accionRepository.find({ relations: ['figura'] });
   }
 
-  async findOneAccion(id: number): Promise<Accion> {
-    const registro = await this.accionRepository.findOne({
+  async findOneAccion(id: number, m?: EntityManager): Promise<Accion> {
+    const registro = await this.repo(this.accionRepository, m).findOne({
       where: { id_accion: id },
       relations: ['figura'],
     });
@@ -220,78 +266,88 @@ export class FlujoService {
   ): Promise<Accion> {
     const registro = await this.findOneAccion(id);
     const preSnapshot = cloneEntity(registro);
-    const { id_figura } = updateDto;
-
-    if (id_figura) {
-      const exist = await this.figuraRepository.findOne({
-        where: { id_figura },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Figura con ID ${id_figura} no encontrada`,
-        );
-      }
+    if (updateDto.id_figura != null) {
+      await this.assertFiguraExiste(updateDto.id_figura);
     }
 
-    Object.assign(registro, updateDto);
-    await this.accionRepository.save(registro);
-    const postSnapshot = await this.findOneAccion(id);
-    await this.auditoriaService.registrarCambio(
-      'Accion',
-      id,
-      'UPDATE',
-      preSnapshot,
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    aplicarCambios(registro, updateDto, { id_figura: 'figura' });
+    return this.dataSource.transaction(async (m) => {
+      await this.repo(this.accionRepository, m).save(registro);
+      const postSnapshot = await this.findOneAccion(id, m);
+      await this.auditoriaService.registrarCambio(
+        'Accion',
+        id,
+        'UPDATE',
+        preSnapshot,
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async removeAccion(id: number, idUsuario?: number): Promise<void> {
     const registro = await this.findOneAccion(id);
+    const enUso = await this.tareaRepository.count({
+      where: { id_accion: id },
+    });
+    if (enUso > 0) {
+      throw new ConflictException(
+        `La acción está en uso por ${enUso} tarea(s); reasígnelas antes de eliminarla`,
+      );
+    }
     const preSnapshot = cloneEntity(registro);
-    await this.accionRepository.softRemove(registro);
-    await this.auditoriaService.registrarCambio(
-      'Accion',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
-      idUsuario,
-    );
+    await this.dataSource.transaction(async (m) => {
+      await this.repo(this.accionRepository, m).softRemove(registro);
+      await this.auditoriaService.registrarCambio(
+        'Accion',
+        id,
+        'DELETE',
+        preSnapshot,
+        null,
+        idUsuario,
+        undefined,
+        m,
+      );
+    });
   }
 
   // --- Actividades ---
+
+  private async assertOperacionExiste(id_operaciones: number): Promise<void> {
+    const exist = await this.operacionRepository.findOne({
+      where: { id_operaciones },
+    });
+    if (!exist) {
+      throw new BadRequestException(
+        `Operación con ID ${id_operaciones} no encontrada`,
+      );
+    }
+  }
 
   async createActividad(
     createDto: CreateActividadDto,
     idUsuario?: number,
   ): Promise<Actividad> {
-    const { id_operaciones } = createDto;
-
-    if (id_operaciones) {
-      const exist = await this.operacionRepository.findOne({
-        where: { id_operaciones },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Operación con ID ${id_operaciones} no encontrada`,
-        );
-      }
-    }
-
-    const registro = this.actividadRepository.create(createDto);
-    const saved = await this.actividadRepository.save(registro);
-    const postSnapshot = await this.findOneActividad(saved.id_actividad);
-    await this.auditoriaService.registrarCambio(
-      'Actividad',
-      saved.id_actividad,
-      'CREATE',
-      {},
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    await this.assertOperacionExiste(createDto.id_operaciones);
+    return this.dataSource.transaction(async (m) => {
+      const repo = this.repo(this.actividadRepository, m);
+      const saved = await repo.save(repo.create(createDto));
+      const postSnapshot = await this.findOneActividad(saved.id_actividad, m);
+      await this.auditoriaService.registrarCambio(
+        'Actividad',
+        saved.id_actividad,
+        'CREATE',
+        {},
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async findAllActividades(): Promise<Actividad[]> {
@@ -300,8 +356,8 @@ export class FlujoService {
     });
   }
 
-  async findOneActividad(id: number): Promise<Actividad> {
-    const registro = await this.actividadRepository.findOne({
+  async findOneActividad(id: number, m?: EntityManager): Promise<Actividad> {
+    const registro = await this.repo(this.actividadRepository, m).findOne({
       where: { id_actividad: id },
       relations: ['operacion', 'tareas'],
     });
@@ -318,123 +374,122 @@ export class FlujoService {
   ): Promise<Actividad> {
     const registro = await this.findOneActividad(id);
     const preSnapshot = cloneEntity(registro);
-    const { id_operaciones } = updateDto;
-
-    if (id_operaciones) {
-      const exist = await this.operacionRepository.findOne({
-        where: { id_operaciones },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Operación con ID ${id_operaciones} no encontrada`,
-        );
-      }
+    if (updateDto.id_operaciones != null) {
+      await this.assertOperacionExiste(updateDto.id_operaciones);
     }
 
-    Object.assign(registro, updateDto);
-    await this.actividadRepository.save(registro);
-    const postSnapshot = await this.findOneActividad(id);
-    await this.auditoriaService.registrarCambio(
-      'Actividad',
-      id,
-      'UPDATE',
-      preSnapshot,
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    aplicarCambios(registro, updateDto, { id_operaciones: 'operacion' });
+    // `tareas` es OneToMany: no se modifica desde aquí.
+    delete (registro as Partial<Actividad>).tareas;
+    return this.dataSource.transaction(async (m) => {
+      await this.repo(this.actividadRepository, m).save(registro);
+      const postSnapshot = await this.findOneActividad(id, m);
+      await this.auditoriaService.registrarCambio(
+        'Actividad',
+        id,
+        'UPDATE',
+        preSnapshot,
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async removeActividad(id: number, idUsuario?: number): Promise<void> {
-    const registro = await this.findOneActividad(id);
-    const preSnapshot = cloneEntity(registro);
-    await this.actividadRepository.softRemove(registro);
-    await this.auditoriaService.registrarCambio(
-      'Actividad',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
-      idUsuario,
+    await this.findOneActividad(id);
+    await this.dataSource.transaction((m) =>
+      borrarActividades(this.ctx(m, idUsuario), [id]),
     );
   }
 
   // --- Operaciones ---
 
+  private async assertProcedimientoExiste(
+    id_procedimiento: number,
+  ): Promise<void> {
+    const exist = await this.procedimientoRepository.findOne({
+      where: { id_procedimiento },
+    });
+    if (!exist) {
+      throw new BadRequestException(
+        `Procedimiento con ID ${id_procedimiento} no encontrado`,
+      );
+    }
+  }
+
   async createOperacion(
     createDto: CreateOperacionDto,
     idUsuario?: number,
   ): Promise<Operacion> {
-    const { id_procedimiento } = createDto;
-
-    if (id_procedimiento) {
-      const exist = await this.procedimientoRepository.findOne({
-        where: { id_procedimiento },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Procedimiento con ID ${id_procedimiento} no encontrado`,
-        );
-      }
-    }
-
-    const registro = this.operacionRepository.create(createDto);
-    const saved = await this.operacionRepository.save(registro);
-    const postSnapshot = await this.findOneOperacion(saved.id_operaciones);
-    await this.auditoriaService.registrarCambio(
-      'Operacion',
-      saved.id_operaciones,
-      'CREATE',
-      {},
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    await this.assertProcedimientoExiste(createDto.id_procedimiento);
+    return this.dataSource.transaction(async (m) => {
+      const repo = this.repo(this.operacionRepository, m);
+      const saved = await repo.save(repo.create(createDto));
+      const postSnapshot = await this.findOneOperacion(saved.id_operaciones, m);
+      await this.auditoriaService.registrarCambio(
+        'Operacion',
+        saved.id_operaciones,
+        'CREATE',
+        {},
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async findAllOperaciones(
     idUsuario?: number,
     idProcedimiento?: number,
   ): Promise<Operacion[]> {
+    if (idProcedimiento != null) {
+      await this.assertPuedeVerFlujo(idProcedimiento, idUsuario);
+      return this.operacionRepository.find({
+        where: { id_procedimiento: idProcedimiento },
+        relations: ['procedimiento', 'operacionCargos', 'actividades'],
+      });
+    }
+
     const all = await this.operacionRepository.find({
       relations: ['procedimiento', 'operacionCargos', 'actividades'],
     });
-
-    let result = all;
-    if (idProcedimiento != null) {
-      result = result.filter(
-        (op) => Number(op.id_procedimiento) === Number(idProcedimiento),
+    if (
+      idUsuario &&
+      (await this.seguridadService.esUsuarioSoloConsultor(idUsuario))
+    ) {
+      return all.filter((op) =>
+        esEstadoPublicado(op.procedimiento?.estado_version),
       );
-
-      if (idUsuario) {
-        const soloConsultor =
-          await this.seguridadService.esUsuarioSoloConsultor(idUsuario);
-        if (soloConsultor) {
-          const proc = await this.procedimientoRepository.findOne({
-            where: { id_procedimiento: idProcedimiento },
-          });
-          if (!proc || !esEstadoPublicado(proc.estado_version)) {
-            throw new ForbiddenException(
-              'El rol Consultor solo puede consultar el flujo de procedimientos publicados',
-            );
-          }
-        }
-      }
-    } else if (idUsuario) {
-      const soloConsultor =
-        await this.seguridadService.esUsuarioSoloConsultor(idUsuario);
-      if (soloConsultor) {
-        result = result.filter((op) =>
-          esEstadoPublicado(op.procedimiento?.estado_version),
-        );
-      }
     }
-
-    return result;
+    return all;
   }
 
-  async findOneOperacion(id: number): Promise<Operacion> {
-    const registro = await this.operacionRepository.findOne({
+  /** Consultor: solo puede ver el flujo de procedimientos publicados. */
+  async assertPuedeVerFlujo(
+    idProcedimiento: number,
+    idUsuario?: number,
+  ): Promise<void> {
+    if (!idUsuario) return;
+    if (!(await this.seguridadService.esUsuarioSoloConsultor(idUsuario))) {
+      return;
+    }
+    const proc = await this.procedimientoRepository.findOne({
+      where: { id_procedimiento: idProcedimiento },
+    });
+    if (!proc || !esEstadoPublicado(proc.estado_version)) {
+      throw new ForbiddenException(
+        'El rol Consultor solo puede consultar el flujo de procedimientos publicados',
+      );
+    }
+  }
+
+  async findOneOperacion(id: number, m?: EntityManager): Promise<Operacion> {
+    const registro = await this.repo(this.operacionRepository, m).findOne({
       where: { id_operaciones: id },
       relations: ['procedimiento', 'operacionCargos', 'actividades'],
     });
@@ -451,51 +506,42 @@ export class FlujoService {
   ): Promise<Operacion> {
     const registro = await this.findOneOperacion(id);
     const preSnapshot = cloneEntity(registro);
-    const { id_procedimiento } = updateDto;
-
-    if (id_procedimiento) {
-      const exist = await this.procedimientoRepository.findOne({
-        where: { id_procedimiento },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Procedimiento con ID ${id_procedimiento} no encontrado`,
-        );
-      }
+    if (updateDto.id_procedimiento != null) {
+      await this.assertProcedimientoExiste(updateDto.id_procedimiento);
     }
 
-    Object.assign(registro, updateDto);
-    await this.operacionRepository.save(registro);
-    const postSnapshot = await this.findOneOperacion(id);
-    await this.auditoriaService.registrarCambio(
-      'Operacion',
-      id,
-      'UPDATE',
-      preSnapshot,
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    aplicarCambios(registro, updateDto, { id_procedimiento: 'procedimiento' });
+    // Relaciones OneToMany: se gestionan desde sus propios endpoints.
+    delete (registro as Partial<Operacion>).operacionCargos;
+    delete (registro as Partial<Operacion>).actividades;
+    return this.dataSource.transaction(async (m) => {
+      await this.repo(this.operacionRepository, m).save(registro);
+      const postSnapshot = await this.findOneOperacion(id, m);
+      await this.auditoriaService.registrarCambio(
+        'Operacion',
+        id,
+        'UPDATE',
+        preSnapshot,
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async removeOperacion(id: number, idUsuario?: number): Promise<void> {
-    const registro = await this.findOneOperacion(id);
-    const preSnapshot = cloneEntity(registro);
-    await this.operacionRepository.softRemove(registro);
-    await this.auditoriaService.registrarCambio(
-      'Operacion',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
-      idUsuario,
+    await this.findOneOperacion(id);
+    await this.dataSource.transaction((m) =>
+      borrarOperaciones(this.ctx(m, idUsuario), [id]),
     );
   }
 
   // --- OperacionCargo ---
 
   /** Verifica que el cargo pertenezca a la unidad indicada (tabla unidad_cargos). */
-  private async validarCargoEnUnidad(
+  async validarCargoEnUnidad(
     idCargo: number,
     idUnidad?: number | null,
   ): Promise<void> {
@@ -511,44 +557,37 @@ export class FlujoService {
     }
   }
 
+  async assertCargoExiste(id_cargo: number): Promise<void> {
+    const exist = await this.cargoRepository.findOne({ where: { id_cargo } });
+    if (!exist) {
+      throw new BadRequestException(`Cargo con ID ${id_cargo} no encontrado`);
+    }
+  }
+
   async createOperacionCargo(
     createDto: CreateOperacionCargoDto,
     idUsuario?: number,
   ): Promise<OperacionCargo> {
-    const { id_operacion, id_cargo } = createDto;
+    await this.assertOperacionExiste(createDto.id_operacion);
+    await this.assertCargoExiste(createDto.id_cargo);
+    await this.validarCargoEnUnidad(createDto.id_cargo, createDto.id_unidad);
 
-    if (id_operacion) {
-      const exist = await this.operacionRepository.findOne({
-        where: { id_operaciones: id_operacion },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Operación con ID ${id_operacion} no encontrada`,
-        );
-      }
-    }
-
-    if (id_cargo) {
-      const exist = await this.cargoRepository.findOne({ where: { id_cargo } });
-      if (!exist) {
-        throw new BadRequestException(`Cargo con ID ${id_cargo} no encontrado`);
-      }
-    }
-
-    await this.validarCargoEnUnidad(id_cargo, createDto.id_unidad);
-
-    const registro = this.operacionCargoRepository.create(createDto);
-    const saved = await this.operacionCargoRepository.save(registro);
-    const postSnapshot = await this.findOneOperacionCargo(saved.id);
-    await this.auditoriaService.registrarCambio(
-      'OperacionCargo',
-      saved.id,
-      'CREATE',
-      {},
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    return this.dataSource.transaction(async (m) => {
+      const repo = this.repo(this.operacionCargoRepository, m);
+      const saved = await repo.save(repo.create(createDto));
+      const postSnapshot = await this.findOneOperacionCargo(saved.id, m);
+      await this.auditoriaService.registrarCambio(
+        'OperacionCargo',
+        saved.id,
+        'CREATE',
+        {},
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async findAllOperacionCargos(): Promise<OperacionCargo[]> {
@@ -557,8 +596,11 @@ export class FlujoService {
     });
   }
 
-  async findOneOperacionCargo(id: number): Promise<OperacionCargo> {
-    const registro = await this.operacionCargoRepository.findOne({
+  async findOneOperacionCargo(
+    id: number,
+    m?: EntityManager,
+  ): Promise<OperacionCargo> {
+    const registro = await this.repo(this.operacionCargoRepository, m).findOne({
       where: { id },
       relations: ['operacion', 'cargo'],
     });
@@ -579,101 +621,104 @@ export class FlujoService {
     const preSnapshot = cloneEntity(registro);
     const { id_operacion, id_cargo } = updateDto;
 
-    if (id_operacion) {
-      const exist = await this.operacionRepository.findOne({
-        where: { id_operaciones: id_operacion },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Operación con ID ${id_operacion} no encontrada`,
-        );
-      }
-    }
+    if (id_operacion != null) await this.assertOperacionExiste(id_operacion);
+    if (id_cargo != null) await this.assertCargoExiste(id_cargo);
 
-    if (id_cargo) {
-      const exist = await this.cargoRepository.findOne({ where: { id_cargo } });
-      if (!exist) {
-        throw new BadRequestException(`Cargo con ID ${id_cargo} no encontrado`);
-      }
-    }
-
-    if (updateDto.id_unidad != null) {
+    // Cambiar cargo o unidad exige que el par siga siendo coherente.
+    if (id_cargo != null || updateDto.id_unidad !== undefined) {
       await this.validarCargoEnUnidad(
         id_cargo ?? registro.id_cargo,
-        updateDto.id_unidad,
+        updateDto.id_unidad !== undefined
+          ? updateDto.id_unidad
+          : registro.id_unidad,
       );
     }
 
-    Object.assign(registro, updateDto);
-    await this.operacionCargoRepository.save(registro);
-    const postSnapshot = await this.findOneOperacionCargo(id);
-    await this.auditoriaService.registrarCambio(
-      'OperacionCargo',
-      id,
-      'UPDATE',
-      preSnapshot,
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    aplicarCambios(registro, updateDto, {
+      id_operacion: 'operacion',
+      id_cargo: 'cargo',
+      id_unidad: 'unidad',
+    });
+    return this.dataSource.transaction(async (m) => {
+      await this.repo(this.operacionCargoRepository, m).save(registro);
+      const postSnapshot = await this.findOneOperacionCargo(id, m);
+      await this.auditoriaService.registrarCambio(
+        'OperacionCargo',
+        id,
+        'UPDATE',
+        preSnapshot,
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async removeOperacionCargo(id: number, idUsuario?: number): Promise<void> {
     const registro = await this.findOneOperacionCargo(id);
     const preSnapshot = cloneEntity(registro);
-    await this.operacionCargoRepository.softRemove(registro);
-    await this.auditoriaService.registrarCambio(
-      'OperacionCargo',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
-      idUsuario,
-    );
+    await this.dataSource.transaction(async (m) => {
+      await this.repo(this.operacionCargoRepository, m).softRemove(registro);
+      await this.auditoriaService.registrarCambio(
+        'OperacionCargo',
+        id,
+        'DELETE',
+        preSnapshot,
+        null,
+        idUsuario,
+        undefined,
+        m,
+      );
+    });
   }
 
   // --- Tareas ---
+
+  private async assertActividadExiste(id_actividad: number): Promise<void> {
+    const exist = await this.actividadRepository.findOne({
+      where: { id_actividad },
+    });
+    if (!exist) {
+      throw new BadRequestException(
+        `Actividad con ID ${id_actividad} no encontrada`,
+      );
+    }
+  }
+
+  async assertAccionExiste(id_accion: number): Promise<void> {
+    const exist = await this.accionRepository.findOne({
+      where: { id_accion },
+    });
+    if (!exist) {
+      throw new BadRequestException(`Acción con ID ${id_accion} no encontrada`);
+    }
+  }
 
   async createTarea(
     createDto: CreateTareaDto,
     idUsuario?: number,
   ): Promise<Tarea> {
-    const { id_actividad, id_accion } = createDto;
+    await this.assertActividadExiste(createDto.id_actividad);
+    await this.assertAccionExiste(createDto.id_accion);
 
-    if (id_actividad) {
-      const exist = await this.actividadRepository.findOne({
-        where: { id_actividad },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Actividad con ID ${id_actividad} no encontrada`,
-        );
-      }
-    }
-
-    if (id_accion) {
-      const exist = await this.accionRepository.findOne({
-        where: { id_accion },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Acción con ID ${id_accion} no encontrada`,
-        );
-      }
-    }
-
-    const registro = this.tareaRepository.create(createDto);
-    const saved = await this.tareaRepository.save(registro);
-    const postSnapshot = await this.findOneTarea(saved.id_tarea);
-    await this.auditoriaService.registrarCambio(
-      'Tarea',
-      saved.id_tarea,
-      'CREATE',
-      {},
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    return this.dataSource.transaction(async (m) => {
+      const repo = this.repo(this.tareaRepository, m);
+      const saved = await repo.save(repo.create(createDto));
+      const postSnapshot = await this.findOneTarea(saved.id_tarea, m);
+      await this.auditoriaService.registrarCambio(
+        'Tarea',
+        saved.id_tarea,
+        'CREATE',
+        {},
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async findAllTareas(): Promise<Tarea[]> {
@@ -682,8 +727,8 @@ export class FlujoService {
     });
   }
 
-  async findOneTarea(id: number): Promise<Tarea> {
-    const registro = await this.tareaRepository.findOne({
+  async findOneTarea(id: number, m?: EntityManager): Promise<Tarea> {
+    const registro = await this.repo(this.tareaRepository, m).findOne({
       where: { id_tarea: id },
       relations: ['actividad', 'accion', 'accion.figura'],
     });
@@ -700,66 +745,91 @@ export class FlujoService {
   ): Promise<Tarea> {
     const registro = await this.findOneTarea(id);
     const preSnapshot = cloneEntity(registro);
-    const { id_actividad, id_accion } = updateDto;
-
-    if (id_actividad) {
-      const exist = await this.actividadRepository.findOne({
-        where: { id_actividad },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Actividad con ID ${id_actividad} no encontrada`,
-        );
-      }
+    if (updateDto.id_actividad != null) {
+      await this.assertActividadExiste(updateDto.id_actividad);
+    }
+    if (updateDto.id_accion != null) {
+      await this.assertAccionExiste(updateDto.id_accion);
     }
 
-    if (id_accion) {
-      const exist = await this.accionRepository.findOne({
-        where: { id_accion },
-      });
-      if (!exist) {
-        throw new BadRequestException(
-          `Acción con ID ${id_accion} no encontrada`,
-        );
-      }
-    }
-
-    Object.assign(registro, updateDto);
-    await this.tareaRepository.save(registro);
-    const postSnapshot = await this.findOneTarea(id);
-    await this.auditoriaService.registrarCambio(
-      'Tarea',
-      id,
-      'UPDATE',
-      preSnapshot,
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    aplicarCambios(registro, updateDto, {
+      id_actividad: 'actividad',
+      id_accion: 'accion',
+    });
+    return this.dataSource.transaction(async (m) => {
+      await this.repo(this.tareaRepository, m).save(registro);
+      const postSnapshot = await this.findOneTarea(id, m);
+      await this.auditoriaService.registrarCambio(
+        'Tarea',
+        id,
+        'UPDATE',
+        preSnapshot,
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async removeTarea(id: number, idUsuario?: number): Promise<void> {
-    const registro = await this.findOneTarea(id);
-    const preSnapshot = cloneEntity(registro);
-    await this.tareaRepository.softRemove(registro);
-    await this.auditoriaService.registrarCambio(
-      'Tarea',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
-      idUsuario,
+    await this.findOneTarea(id);
+    await this.dataSource.transaction((m) =>
+      borrarTareas(this.ctx(m, idUsuario), [id]),
     );
   }
 
   // --- Condiciones de Tarea ---
 
-  private async assertTareaExiste(id: number, label: string): Promise<void> {
-    const exist = await this.tareaRepository.findOne({
-      where: { id_tarea: id },
-    });
-    if (!exist) {
-      throw new BadRequestException(`${label} con ID ${id} no encontrada`);
+  /** Procedimiento al que pertenece una tarea activa (400 si no existe). */
+  private async procedimientoDeTarea(
+    idTarea: number,
+    etiqueta: string,
+  ): Promise<number> {
+    const filas: Array<{ id: number }> = await this.tareaRepository.query(
+      `SELECT o.id_procedimiento AS id
+         FROM "Tarea" t
+         JOIN "Actividad" a ON a.id_actividad = t.id_actividad
+         JOIN "Operacion" o ON o.id_operaciones = a.id_operaciones
+        WHERE t.id_tarea = $1 AND t.deleted_at IS NULL`,
+      [idTarea],
+    );
+    if (!filas.length) {
+      throw new BadRequestException(
+        `${etiqueta} con ID ${idTarea} no encontrada`,
+      );
+    }
+    return Number(filas[0].id);
+  }
+
+  /** Los destinos IF/ELSE existen, no son la propia tarea y están en el mismo procedimiento. */
+  private async validarDestinosCondicion(
+    idTarea: number,
+    idIf: number | null | undefined,
+    idElse: number | null | undefined,
+  ): Promise<void> {
+    const idProcedimiento = await this.procedimientoDeTarea(idTarea, 'Tarea');
+    const destinos: Array<[number | null | undefined, string]> = [
+      [idIf, 'IF'],
+      [idElse, 'ELSE'],
+    ];
+    for (const [destino, rama] of destinos) {
+      if (destino == null) continue;
+      if (Number(destino) === Number(idTarea)) {
+        throw new BadRequestException(
+          `La tarea siguiente ${rama} no puede ser la propia tarea`,
+        );
+      }
+      const procDestino = await this.procedimientoDeTarea(
+        destino,
+        `Tarea siguiente ${rama}`,
+      );
+      if (procDestino !== idProcedimiento) {
+        throw new BadRequestException(
+          `La tarea siguiente ${rama} pertenece a otro procedimiento`,
+        );
+      }
     }
   }
 
@@ -767,43 +837,32 @@ export class FlujoService {
     createDto: CreateCondicionTareaDto,
     idUsuario?: number,
   ): Promise<CondicionTarea> {
-    const {
-      id_tarea,
-      id_tarea_siguiente_if,
-      id_tarea_siguiente_else,
-    } = createDto;
-
-    await this.assertTareaExiste(id_tarea, 'Tarea');
-
-    if (id_tarea_siguiente_if != null) {
-      await this.assertTareaExiste(
-        id_tarea_siguiente_if,
-        'Tarea siguiente IF',
-      );
-    }
-    if (id_tarea_siguiente_else != null) {
-      await this.assertTareaExiste(
-        id_tarea_siguiente_else,
-        'Tarea siguiente ELSE',
-      );
-    }
-
-    const registro = this.condicionTareaRepository.create(createDto);
-    const saved = await this.condicionTareaRepository.save(registro);
-    const postSnapshot = await this.findOneCondicion(saved.id_condicion);
-    await this.auditoriaService.registrarCambio(
-      'CondicionTarea',
-      saved.id_condicion,
-      'CREATE',
-      {},
-      postSnapshot,
-      idUsuario,
+    await this.validarDestinosCondicion(
+      createDto.id_tarea,
+      createDto.id_tarea_siguiente_if,
+      createDto.id_tarea_siguiente_else,
     );
-    return postSnapshot;
+
+    return this.dataSource.transaction(async (m) => {
+      const repo = this.repo(this.condicionTareaRepository, m);
+      const saved = await repo.save(repo.create(createDto));
+      const postSnapshot = await this.findOneCondicion(saved.id_condicion, m);
+      await this.auditoriaService.registrarCambio(
+        'CondicionTarea',
+        saved.id_condicion,
+        'CREATE',
+        {},
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async findCondicionesByTarea(idTarea: number): Promise<CondicionTarea[]> {
-    await this.assertTareaExiste(idTarea, 'Tarea');
+    await this.procedimientoDeTarea(idTarea, 'Tarea');
     return await this.condicionTareaRepository.find({
       where: { id_tarea: idTarea },
       relations: ['tarea', 'tareaSiguienteIf', 'tareaSiguienteElse'],
@@ -811,8 +870,11 @@ export class FlujoService {
     });
   }
 
-  async findOneCondicion(id: number): Promise<CondicionTarea> {
-    const registro = await this.condicionTareaRepository.findOne({
+  async findOneCondicion(
+    id: number,
+    m?: EntityManager,
+  ): Promise<CondicionTarea> {
+    const registro = await this.repo(this.condicionTareaRepository, m).findOne({
       where: { id_condicion: id },
       relations: ['tarea', 'tareaSiguienteIf', 'tareaSiguienteElse'],
     });
@@ -829,53 +891,63 @@ export class FlujoService {
   ): Promise<CondicionTarea> {
     const registro = await this.findOneCondicion(id);
     const preSnapshot = cloneEntity(registro);
-    const {
-      id_tarea,
-      id_tarea_siguiente_if,
-      id_tarea_siguiente_else,
-    } = updateDto;
+    const { id_tarea, id_tarea_siguiente_if, id_tarea_siguiente_else } =
+      updateDto;
 
-    if (id_tarea != null) {
-      await this.assertTareaExiste(id_tarea, 'Tarea');
-    }
-    if (id_tarea_siguiente_if != null) {
-      await this.assertTareaExiste(
-        id_tarea_siguiente_if,
-        'Tarea siguiente IF',
-      );
-    }
-    if (id_tarea_siguiente_else != null) {
-      await this.assertTareaExiste(
-        id_tarea_siguiente_else,
-        'Tarea siguiente ELSE',
+    if (
+      id_tarea !== undefined ||
+      id_tarea_siguiente_if !== undefined ||
+      id_tarea_siguiente_else !== undefined
+    ) {
+      // Se valida el estado final: lo que cambia más lo que se conserva.
+      await this.validarDestinosCondicion(
+        id_tarea ?? registro.id_tarea,
+        id_tarea_siguiente_if !== undefined
+          ? id_tarea_siguiente_if
+          : registro.id_tarea_siguiente_if,
+        id_tarea_siguiente_else !== undefined
+          ? id_tarea_siguiente_else
+          : registro.id_tarea_siguiente_else,
       );
     }
 
-    Object.assign(registro, updateDto);
-    await this.condicionTareaRepository.save(registro);
-    const postSnapshot = await this.findOneCondicion(id);
-    await this.auditoriaService.registrarCambio(
-      'CondicionTarea',
-      id,
-      'UPDATE',
-      preSnapshot,
-      postSnapshot,
-      idUsuario,
-    );
-    return postSnapshot;
+    aplicarCambios(registro, updateDto, {
+      id_tarea: 'tarea',
+      id_tarea_siguiente_if: 'tareaSiguienteIf',
+      id_tarea_siguiente_else: 'tareaSiguienteElse',
+    });
+    return this.dataSource.transaction(async (m) => {
+      await this.repo(this.condicionTareaRepository, m).save(registro);
+      const postSnapshot = await this.findOneCondicion(id, m);
+      await this.auditoriaService.registrarCambio(
+        'CondicionTarea',
+        id,
+        'UPDATE',
+        preSnapshot,
+        postSnapshot,
+        idUsuario,
+        undefined,
+        m,
+      );
+      return postSnapshot;
+    });
   }
 
   async removeCondicion(id: number, idUsuario?: number): Promise<void> {
     const registro = await this.findOneCondicion(id);
     const preSnapshot = cloneEntity(registro);
-    await this.condicionTareaRepository.softRemove(registro);
-    await this.auditoriaService.registrarCambio(
-      'CondicionTarea',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
-      idUsuario,
-    );
+    await this.dataSource.transaction(async (m) => {
+      await this.repo(this.condicionTareaRepository, m).softRemove(registro);
+      await this.auditoriaService.registrarCambio(
+        'CondicionTarea',
+        id,
+        'DELETE',
+        preSnapshot,
+        null,
+        idUsuario,
+        undefined,
+        m,
+      );
+    });
   }
 }

@@ -4,35 +4,66 @@ import {
   ConflictException,
   InternalServerErrorException,
   BadRequestException,
+  HttpException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, EntityManager, ObjectLiteral, Repository } from 'typeorm';
 import { Normativa } from './entities/normativa.entity';
 import { Indicador } from './entities/indicador.entity';
 import { CreateNormativaDto, UpdateNormativaDto } from './dto/normativa.dto';
 import { CreateIndicadorDto, UpdateIndicadorDto } from './dto/indicador.dto';
+import { Procedimiento } from '../procesos/entities/procedimiento.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
+import {
+  DestinoAuditado,
+  eliminarAuditado,
+  guardarAuditado,
+} from '../versiones/persistencia-auditada';
 
 function cloneEntity<T>(entity: T): T {
-  return JSON.parse(JSON.stringify(entity));
+  return JSON.parse(JSON.stringify(entity)) as T;
+}
+
+/** Referencias a procedimientos por id (la FK valida que existan). */
+function refsProcedimientos(ids: number[]): Procedimiento[] {
+  return ids.map((id) => ({ id_procedimiento: id }) as Procedimiento);
 }
 
 @Injectable()
 export class CalidadService {
+  private readonly destinoNormativa: DestinoAuditado<Normativa>;
+  private readonly destinoIndicador: DestinoAuditado<Indicador>;
+
   constructor(
     @InjectRepository(Normativa)
     private readonly normativaRepository: Repository<Normativa>,
     @InjectRepository(Indicador)
     private readonly indicadorRepository: Repository<Indicador>,
     private readonly auditoriaService: AuditoriaService,
-  ) {}
+    private readonly dataSource: DataSource,
+  ) {
+    this.destinoNormativa = {
+      tabla: 'Normativa',
+      repo: this.normativaRepository,
+      pk: 'id_normativa',
+      leer: (id, m) => this.findOneNormativa(id, m),
+    };
+    this.destinoIndicador = {
+      tabla: 'Indicador',
+      repo: this.indicadorRepository,
+      pk: 'id_indicador',
+      leer: (id, m) => this.findOneIndicador(id, m),
+    };
+  }
 
   private handleDatabaseError(error: unknown): never {
-    const dbError = error as { code?: string };
-    if (dbError.code === '23505') {
+    // Los errores HTTP (404, 400...) ya son la respuesta correcta.
+    if (error instanceof HttpException) throw error;
+    const dbError = error as { code?: string } | null;
+    if (dbError?.code === '23505') {
       throw new ConflictException('El registro ya existe (duplicado).');
     }
-    if (dbError.code === '23503') {
+    if (dbError?.code === '23503') {
       throw new BadRequestException(
         'El registro hace referencia a una entidad que no existe.',
       );
@@ -42,43 +73,64 @@ export class CalidadService {
     );
   }
 
+  private async guardar<T extends ObjectLiteral>(
+    destino: DestinoAuditado<T>,
+    entidad: T,
+    antes: object | null,
+    idUsuario?: number,
+  ): Promise<T> {
+    try {
+      return await guardarAuditado(
+        this.dataSource,
+        this.auditoriaService,
+        destino,
+        entidad,
+        antes,
+        idUsuario,
+      );
+    } catch (error) {
+      this.handleDatabaseError(error);
+    }
+  }
+
+  private async eliminar<T extends ObjectLiteral>(
+    destino: DestinoAuditado<T>,
+    entidad: T,
+    idUsuario?: number,
+  ): Promise<void> {
+    try {
+      await eliminarAuditado(
+        this.dataSource,
+        this.auditoriaService,
+        destino,
+        entidad,
+        idUsuario,
+      );
+    } catch (error) {
+      this.handleDatabaseError(error);
+    }
+  }
+
   // ============================
   // NORMATIVA
   // ============================
 
   async createNormativa(createDto: CreateNormativaDto, idUsuario?: number) {
-    try {
-      const { id_procedimientos, ...rest } = createDto;
-      const nuevaNormativa = this.normativaRepository.create(rest);
-
-      if (id_procedimientos && id_procedimientos.length > 0) {
-        nuevaNormativa.procedimientos = id_procedimientos.map((id) => ({
-          id_procedimiento: id,
-        })) as unknown as any;
-      }
-
-      const saved = await this.normativaRepository.save(nuevaNormativa);
-      const postSnapshot = await this.findOneNormativa(saved.id_normativa);
-      await this.auditoriaService.registrarCambio(
-        'Normativa',
-        saved.id_normativa,
-        'CREATE',
-        {},
-        postSnapshot,
-        idUsuario,
-      );
-      return postSnapshot;
-    } catch (error) {
-      this.handleDatabaseError(error);
+    const { id_procedimientos, ...rest } = createDto;
+    const nuevaNormativa = this.normativaRepository.create(rest);
+    if (id_procedimientos?.length) {
+      nuevaNormativa.procedimientos = refsProcedimientos(id_procedimientos);
     }
+    return this.guardar(this.destinoNormativa, nuevaNormativa, null, idUsuario);
   }
 
   findAllNormativas() {
     return this.normativaRepository.find({ relations: ['procedimientos'] });
   }
 
-  async findOneNormativa(id: number) {
-    const normativa = await this.normativaRepository.findOne({
+  async findOneNormativa(id: number, m?: EntityManager) {
+    const repo = m ? m.getRepository(Normativa) : this.normativaRepository;
+    const normativa = await repo.findOne({
       where: { id_normativa: id },
       relations: ['procedimientos'],
     });
@@ -100,46 +152,20 @@ export class CalidadService {
     const { id_procedimientos, ...rest } = updateDto;
 
     Object.assign(normativa, rest);
-
     if (id_procedimientos !== undefined) {
-      normativa.procedimientos = id_procedimientos.map((idProc) => ({
-        id_procedimiento: idProc,
-      })) as unknown as any;
+      normativa.procedimientos = refsProcedimientos(id_procedimientos);
     }
-
-    try {
-      await this.normativaRepository.save(normativa);
-      const postSnapshot = await this.findOneNormativa(id);
-      await this.auditoriaService.registrarCambio(
-        'Normativa',
-        id,
-        'UPDATE',
-        preSnapshot,
-        postSnapshot,
-        idUsuario,
-      );
-      return postSnapshot;
-    } catch (error) {
-      this.handleDatabaseError(error);
-    }
+    return this.guardar(
+      this.destinoNormativa,
+      normativa,
+      preSnapshot,
+      idUsuario,
+    );
   }
 
   async removeNormativa(id: number, idUsuario?: number) {
     const normativa = await this.findOneNormativa(id);
-    const preSnapshot = cloneEntity(normativa);
-    try {
-      await this.normativaRepository.softRemove(normativa);
-      await this.auditoriaService.registrarCambio(
-        'Normativa',
-        id,
-        'DELETE',
-        preSnapshot,
-        null,
-        idUsuario,
-      );
-    } catch (error) {
-      this.handleDatabaseError(error);
-    }
+    await this.eliminar(this.destinoNormativa, normativa, idUsuario);
   }
 
   // ============================
@@ -147,38 +173,21 @@ export class CalidadService {
   // ============================
 
   async createIndicador(createDto: CreateIndicadorDto, idUsuario?: number) {
-    try {
-      const { id_procedimientos, ...rest } = createDto;
-      const nuevoIndicador = this.indicadorRepository.create(rest);
-
-      if (id_procedimientos && id_procedimientos.length > 0) {
-        nuevoIndicador.procedimientos = id_procedimientos.map((id) => ({
-          id_procedimiento: id,
-        })) as unknown as any;
-      }
-
-      const saved = await this.indicadorRepository.save(nuevoIndicador);
-      const postSnapshot = await this.findOneIndicador(saved.id_indicador);
-      await this.auditoriaService.registrarCambio(
-        'Indicador',
-        saved.id_indicador,
-        'CREATE',
-        {},
-        postSnapshot,
-        idUsuario,
-      );
-      return postSnapshot;
-    } catch (error) {
-      this.handleDatabaseError(error);
+    const { id_procedimientos, ...rest } = createDto;
+    const nuevoIndicador = this.indicadorRepository.create(rest);
+    if (id_procedimientos?.length) {
+      nuevoIndicador.procedimientos = refsProcedimientos(id_procedimientos);
     }
+    return this.guardar(this.destinoIndicador, nuevoIndicador, null, idUsuario);
   }
 
   findAllIndicadores() {
     return this.indicadorRepository.find({ relations: ['procedimientos'] });
   }
 
-  async findOneIndicador(id: number) {
-    const indicador = await this.indicadorRepository.findOne({
+  async findOneIndicador(id: number, m?: EntityManager) {
+    const repo = m ? m.getRepository(Indicador) : this.indicadorRepository;
+    const indicador = await repo.findOne({
       where: { id_indicador: id },
       relations: ['procedimientos'],
     });
@@ -200,45 +209,19 @@ export class CalidadService {
     const { id_procedimientos, ...rest } = updateDto;
 
     Object.assign(indicador, rest);
-
     if (id_procedimientos !== undefined) {
-      indicador.procedimientos = id_procedimientos.map((idProc) => ({
-        id_procedimiento: idProc,
-      })) as unknown as any;
+      indicador.procedimientos = refsProcedimientos(id_procedimientos);
     }
-
-    try {
-      await this.indicadorRepository.save(indicador);
-      const postSnapshot = await this.findOneIndicador(id);
-      await this.auditoriaService.registrarCambio(
-        'Indicador',
-        id,
-        'UPDATE',
-        preSnapshot,
-        postSnapshot,
-        idUsuario,
-      );
-      return postSnapshot;
-    } catch (error) {
-      this.handleDatabaseError(error);
-    }
+    return this.guardar(
+      this.destinoIndicador,
+      indicador,
+      preSnapshot,
+      idUsuario,
+    );
   }
 
   async removeIndicador(id: number, idUsuario?: number) {
     const indicador = await this.findOneIndicador(id);
-    const preSnapshot = cloneEntity(indicador);
-    try {
-      await this.indicadorRepository.softRemove(indicador);
-      await this.auditoriaService.registrarCambio(
-        'Indicador',
-        id,
-        'DELETE',
-        preSnapshot,
-        null,
-        idUsuario,
-      );
-    } catch (error) {
-      this.handleDatabaseError(error);
-    }
+    await this.eliminar(this.destinoIndicador, indicador, idUsuario);
   }
 }

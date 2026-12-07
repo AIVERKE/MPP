@@ -96,6 +96,9 @@ npm run seed -- src/database/seed-1/initial.seeder.ts
 > [!IMPORTANT]
 > El seeder realiza un `TRUNCATE CASCADE` de todas las tablas antes de insertar los datos para evitar duplicados. Ten cuidado si tienes datos reales.
 
+> [!CAUTION]
+> Con `NODE_ENV=production`, `npm run seed` se niega a ejecutar cualquier seeder salvo que se añada `--force` (`npm run seed -- <ruta> --force`). Haz una copia de seguridad antes.
+
 ### 👥 Usuarios de Prueba
 
 El seeder genera 10 usuarios de prueba con el formato `user1`, `user2`, ... hasta `user10`.
@@ -126,6 +129,8 @@ npm run seed -- src/database/seed-3/admin-seguridad.seeder.ts
 ```
 
 - **admin** / **Admin123!** → rol **Super admin**
+
+La contraseña del administrador se toma de `SEED_ADMIN_PASSWORD` si está definida (obligatoria en producción, mínimo 12 caracteres, y nunca se imprime). `Admin123!` y `admin123` son solo los valores por defecto de desarrollo.
 
 Para el usuario Super admin por defecto (idempotente; si ya existe, restablece la contraseña):
 

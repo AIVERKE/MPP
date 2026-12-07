@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { SeguridadService } from './seguridad.service';
 import { Usuario } from './entities/usuario.entity';
 import { Rol } from './entities/rol.entity';
@@ -17,6 +18,7 @@ describe('SeguridadService', () => {
         { provide: getRepositoryToken(Rol), useValue: {} },
         { provide: getRepositoryToken(UsuarioRolUnidad), useValue: {} },
         { provide: getRepositoryToken(Unidad), useValue: {} },
+        { provide: DataSource, useValue: {} },
       ],
     }).compile();
 

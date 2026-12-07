@@ -1,6 +1,7 @@
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { describirPassword, passwordAdminSeed } from '../seed-guard';
 import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
 import { Rol } from '../../modules/seguridad/entities/rol.entity';
 import {
@@ -10,7 +11,8 @@ import {
 
 /** El login busca por username, por eso el correo se usa también como username. */
 const ADMIN_CORREO = 'admin@admin.com';
-const ADMIN_PASSWORD = 'admin123';
+/** Solo fuera de producción; si no, se exige SEED_ADMIN_PASSWORD. */
+const ADMIN_PASSWORD_DESARROLLO = 'admin123';
 
 /**
  * Usuario Super admin por defecto. Idempotente: crea el usuario o, si ya
@@ -18,7 +20,7 @@ const ADMIN_PASSWORD = 'admin123';
  *
  * Credenciales:
  *   username: admin@admin.com
- *   password: admin123
+ *   password: SEED_ADMIN_PASSWORD (fuera de producción, por defecto admin123)
  */
 export default class AdminDefaultSeeder implements Seeder {
   public async run(
@@ -45,7 +47,8 @@ export default class AdminDefaultSeeder implements Seeder {
     const admin = existente ?? userRepo.create();
     admin.username = ADMIN_CORREO;
     admin.correo = ADMIN_CORREO;
-    admin.password = await bcrypt.hash(ADMIN_PASSWORD, 10);
+    const password = passwordAdminSeed(ADMIN_PASSWORD_DESARROLLO);
+    admin.password = await bcrypt.hash(password.password, 10);
     admin.activo = true;
     admin.deletedAt = null;
     admin.roles = [
@@ -58,7 +61,7 @@ export default class AdminDefaultSeeder implements Seeder {
       `  ${existente ? '~ Usuario actualizado' : '+ Usuario creado'}: ${admin.username} (id=${admin.id_usuario})`,
     );
     console.log(`  username: ${ADMIN_CORREO}`);
-    console.log(`  password: ${ADMIN_PASSWORD}`);
+    console.log(`  password: ${describirPassword(password)}`);
     console.log(`  rol:      ${ROLES_MPP.SUPER_ADMIN}`);
   }
 }

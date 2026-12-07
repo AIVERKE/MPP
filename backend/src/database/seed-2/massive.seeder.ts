@@ -1,5 +1,6 @@
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
 import { DataSource } from 'typeorm';
+import { assertSeedPermitido } from '../seed-guard';
 import * as bcrypt from 'bcrypt';
 import { Rol } from '../../modules/seguridad/entities/rol.entity';
 import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
@@ -33,6 +34,7 @@ export default class MassiveSeeder implements Seeder {
     dataSource: DataSource,
     _factoryManager: SeederFactoryManager,
   ): Promise<any> {
+    assertSeedPermitido('seed-2 vacía las tablas de datos (TRUNCATE)');
     // 1. Limpieza selectiva (TRUNCATE con CASCADE)
     const tables = [
       'Indicador',
