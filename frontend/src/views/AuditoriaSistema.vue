@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from "vue";
 import { useAuthStore } from "@/stores/auth";
-import axios from "axios";
+import http from "@/api/http";
 import { API_URL } from "@/config/env";
 
 const authStore = useAuthStore();
@@ -76,9 +76,8 @@ const fetchAuditLogs = async () => {
     if (filters.value.fechaHasta) params.fecha_hasta = filters.value.fechaHasta;
     if (filters.value.idUsuario) params.id_usuario = Number(filters.value.idUsuario);
 
-    const response = await axios.get(`${API_URL}/versiones`, {
+    const response = await http.get(`${API_URL}/versiones`, {
       params,
-      headers: authStore.getAuthHeader(),
     });
 
     const resData = response.data;

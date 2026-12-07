@@ -35,16 +35,12 @@
         <div class="d-flex align-center ga-3">
           <div class="d-flex align-center ga-2">
             <span class="text-caption font-weight-bold text-uppercase text-grey-darken-1">Estado:</span>
-            <v-select
-              v-model="procedimientoEstadoVersion"
-              :items="ESTADOS_VERSION"
-              density="compact"
-              variant="outlined"
-              hide-details
-              style="min-width: 145px; max-width: 160px;"
-              class="rounded-lg"
-              @update:model-value="changeEstadoVersion"
-            ></v-select>
+            <EstadoVersionSelector
+              :procedimiento-id="Number(procedimientoId)"
+              :estado="procedimientoEstadoVersion"
+              @changed="onEstadoCambiado"
+              @error="(msg) => showNotification(msg, 'error')"
+            />
           </div>
 
           <v-btn
@@ -96,6 +92,19 @@
     <!-- TARJETA DE CONTENIDO DE LA PESTAÑA ACTIVA -->
     <v-card elevation="2" class="flex-grow-1 rounded-xl border bg-white overflow-hidden d-flex flex-column">
       <v-card-text class="pa-6 flex-grow-1 overflow-y-auto">
+        <v-alert
+          v-if="soloLectura"
+          type="info"
+          variant="tonal"
+          density="compact"
+          class="mb-4"
+          icon="mdi-lock-outline"
+        >
+          El procedimiento está en estado <strong>{{ procedimientoEstadoVersion }}</strong> y no se puede editar.
+          <template v-if="procedimientoEstadoVersion === 'Aprobado' || procedimientoEstadoVersion === 'Renovado'">
+            Para cambiarlo, cree una nueva versión desde el historial.
+          </template>
+        </v-alert>
         <v-window v-model="activeTab">
         <!-- PESTAÑA: INSTALACIONES -->
         <v-window-item value="instalaciones">
@@ -111,6 +120,7 @@
           <div class="mt-4">
             <v-autocomplete
               v-model="selectedInstallationIds"
+              :disabled="soloLectura"
               :items="mppStore.unidades"
               item-title="nombre"
               item-value="id_unidad"
@@ -159,6 +169,7 @@
               color="primary"
               prepend-icon="mdi-plus"
               class="rounded-lg font-weight-bold"
+              :disabled="soloLectura"
               @click="openModal('indicador')"
             >
               Nuevo Indicador
@@ -206,6 +217,7 @@
                     variant="tonal"
                     color="primary"
                     class="mr-1"
+                    :disabled="soloLectura"
                     @click="openModal('indicador', item)"
                     ><v-icon size="16">mdi-pencil</v-icon></v-btn
                   >
@@ -214,8 +226,9 @@
                     size="small"
                     variant="tonal"
                     color="error"
+                    :disabled="soloLectura"
                     @click="deleteResource('indicador', item.id_indicador)"
-                    ><v-icon size="16">mdi-trash-can-outline</v-icon></v-btn
+                    ><v-icon size="16">mdi-link-variant-off</v-icon></v-btn
                   >
                 </td>
               </tr>
@@ -239,6 +252,7 @@
               color="primary"
               prepend-icon="mdi-plus"
               class="rounded-lg font-weight-bold"
+              :disabled="soloLectura"
               @click="openModal('normativa')"
             >
               Nueva Norma
@@ -272,9 +286,10 @@
                 </td>
                 <td class="text-caption text-left">
                   <a
-                    v-if="item.url"
-                    :href="item.url"
+                    v-if="safeHref(item.url)"
+                    :href="safeHref(item.url)"
                     target="_blank"
+                    rel="noopener noreferrer"
                     class="text-primary text-decoration-none font-weight-bold"
                   >
                     <v-icon size="16">mdi-open-in-new</v-icon> Ver Documento
@@ -288,6 +303,7 @@
                     variant="tonal"
                     color="primary"
                     class="mr-1"
+                    :disabled="soloLectura"
                     @click="openModal('normativa', item)"
                     ><v-icon size="16">mdi-pencil</v-icon></v-btn
                   >
@@ -296,8 +312,9 @@
                     size="small"
                     variant="tonal"
                     color="error"
+                    :disabled="soloLectura"
                     @click="deleteResource('normativa', item.id_normativa)"
-                    ><v-icon size="16">mdi-trash-can-outline</v-icon></v-btn
+                    ><v-icon size="16">mdi-link-variant-off</v-icon></v-btn
                   >
                 </td>
               </tr>
@@ -321,6 +338,7 @@
               color="primary"
               prepend-icon="mdi-plus"
               class="rounded-lg font-weight-bold"
+              :disabled="soloLectura"
               @click="openModal('sistema')"
             >
               Nuevo Sistema
@@ -361,6 +379,7 @@
                     variant="tonal"
                     color="primary"
                     class="mr-1"
+                    :disabled="soloLectura"
                     @click="openModal('sistema', item)"
                     ><v-icon size="16">mdi-pencil</v-icon></v-btn
                   >
@@ -369,10 +388,11 @@
                     size="small"
                     variant="tonal"
                     color="error"
+                    :disabled="soloLectura"
                     @click="
                       deleteResource('sistema', item.id_sistema_informacion)
                     "
-                    ><v-icon size="16">mdi-trash-can-outline</v-icon></v-btn
+                    ><v-icon size="16">mdi-link-variant-off</v-icon></v-btn
                   >
                 </td>
               </tr>
@@ -395,6 +415,7 @@
               color="primary"
               prepend-icon="mdi-plus"
               class="rounded-lg font-weight-bold"
+              :disabled="soloLectura"
               @click="openModal('equipo')"
             >
               Nuevo Equipo
@@ -434,6 +455,7 @@
                     variant="tonal"
                     color="primary"
                     class="mr-1"
+                    :disabled="soloLectura"
                     @click="openModal('equipo', item)"
                     ><v-icon size="16">mdi-pencil</v-icon></v-btn
                   >
@@ -442,8 +464,9 @@
                     size="small"
                     variant="tonal"
                     color="error"
+                    :disabled="soloLectura"
                     @click="deleteResource('equipo', item.id_equipos)"
-                    ><v-icon size="16">mdi-trash-can-outline</v-icon></v-btn
+                    ><v-icon size="16">mdi-link-variant-off</v-icon></v-btn
                   >
                 </td>
               </tr>
@@ -663,7 +686,9 @@
 <script setup>
 import { ref, computed, onMounted } from "vue";
 import { useMppCoreStore } from "@/stores/mpp_core";
-import { ESTADOS_VERSION } from "@/components/dashboard/estados";
+import EstadoVersionSelector from "@/components/mpp/EstadoVersionSelector.vue";
+import { safeHref } from "@/utils/mofHelpers";
+import { apiErrorMessage } from "@/api/http";
 
 const props = defineProps({
   procedimientoId: {
@@ -724,36 +749,23 @@ const procedimientoVersion = computed(() => {
   return currentProcedimiento.value?.version || "1.0";
 });
 
-const procedimientoEstadoVersion = computed({
-  get() {
-    return currentProcedimiento.value?.estado_version || currentProcedimiento.value?.estado || "Borrador";
-  },
-  set(val) {
-    if (currentProcedimiento.value) {
-      currentProcedimiento.value.estado_version = val;
-    }
-  }
-});
+const procedimientoEstadoVersion = computed(
+  () => currentProcedimiento.value?.estado_version || "Borrador",
+);
+
+/** Solo un Borrador admite cambios de contenido (la API responde 409 si no). */
+const soloLectura = computed(() => procedimientoEstadoVersion.value !== "Borrador");
 
 const estadoVersionColor = computed(() => {
   const st = procedimientoEstadoVersion.value;
-  if (st === "Aprobado" || st === "Activo") return "success";
+  if (st === "Aprobado") return "success";
   if (st === "En revisión") return "info";
   if (st === "Borrador") return "warning";
   return "grey";
 });
 
-const changeEstadoVersion = async (nuevoEstado) => {
-  const pId = Number(props.procedimientoId);
-  try {
-    showNotification(`Actualizando estado a '${nuevoEstado}'...`, "info");
-    await mppStore.updateProcedimiento(pId, { estado_version: nuevoEstado });
-    await loadProcedimientoDetails();
-    showNotification(`Estado de versión actualizado a '${nuevoEstado}'`, "success");
-  } catch (err) {
-    console.error("Error al cambiar estado de versión:", err);
-    showNotification("Error al actualizar el estado de versión", "error");
-  }
+const onEstadoCambiado = (proc) => {
+  showNotification(`Estado de versión actualizado a '${proc?.estado_version}'`, "success");
 };
 
 const handleSaveAndExit = () => {
@@ -792,11 +804,10 @@ const selectedInstallationIds = computed({
     try {
       console.log(`📡 [Form-Comp] Sincronizando instalaciones para procedimiento ${pId}:`, newIds);
       await mppStore.updateProcedimiento(pId, { id_instalaciones: newIds.map(Number) });
-      await loadProcedimientoDetails();
       showNotification("Instalaciones sincronizadas con éxito", "success");
     } catch (err) {
       console.error("Error actualizando instalaciones:", err);
-      showNotification("Error al asociar la instalación con el procedimiento", "error");
+      showNotification(apiErrorMessage(err, "Error al asociar la instalación con el procedimiento"), "error");
     }
   }
 });
@@ -894,14 +905,42 @@ const openModal = (type, item = null) => {
 };
 
 // --- GUARDAR MODALES ---
+/**
+ * Normativas, indicadores, sistemas y equipos son catálogos compartidos entre
+ * procedimientos. La API reemplaza la lista `id_procedimientos` completa, así
+ * que al editar hay que conservar los vínculos con los demás procedimientos.
+ */
+const CAMPOS_NO_EDITABLES = [
+  "procedimientos", "id_indicador", "id_normativa", "id_sistema_informacion", "id_equipos",
+  "created_at", "updated_at", "deleted_at", "createdAt", "updatedAt", "deletedAt",
+];
+
+const idsProcedimientosDe = (item) =>
+  (item?.procedimientos || []).map((p) => Number(p.id_procedimiento)).filter(Boolean);
+
+const catalogoDe = (type) =>
+  ({
+    indicador: mppStore.indicadores,
+    normativa: mppStore.normativas,
+    sistema: mppStore.sistemasInformacion,
+    equipo: mppStore.equipos,
+  })[type] || [];
+
+const idDe = (item) =>
+  item.id_indicador || item.id_normativa || item.id_sistema_informacion || item.id_equipos;
+
 const saveModal = async () => {
   isSaving.value = true;
   const pId = Number(props.procedimientoId);
   try {
-    const payload = {
-      ...formData.value,
-      id_procedimientos: [pId], // Asociar al procedimiento actual
-    };
+    const payload = { ...formData.value };
+    CAMPOS_NO_EDITABLES.forEach((k) => delete payload[k]);
+    if (mode.value === "create") {
+      payload.id_procedimientos = [pId];
+    } else {
+      const actual = catalogoDe(modalType.value).find((i) => idDe(i) === editingId.value);
+      payload.id_procedimientos = Array.from(new Set([...idsProcedimientosDe(actual), pId]));
+    }
 
     if (mode.value === "create") {
       if (modalType.value === "indicador") {
@@ -941,33 +980,40 @@ const saveModal = async () => {
     showModal.value = false;
   } catch (err) {
     console.error("Error al guardar recurso:", err);
-    showNotification("Error al intentar guardar el recurso", "error");
+    showNotification(apiErrorMessage(err, "Error al intentar guardar el recurso"), "error");
   } finally {
     isSaving.value = false;
   }
 };
 
-// --- ELIMINAR RECURSOS ---
+// --- QUITAR RECURSOS ---
+/**
+ * Quita el vínculo del recurso con este procedimiento. No se borra el
+ * registro: es un catálogo que pueden usar otros procedimientos.
+ */
 const deleteResource = async (type, id) => {
-  if (!confirm("¿Estás seguro de que deseas eliminar este recurso?")) return;
+  if (!confirm("¿Quitar este recurso del procedimiento? Seguirá disponible para otros procedimientos.")) return;
+  const pId = Number(props.procedimientoId);
+  const item = catalogoDe(type).find((i) => idDe(i) === id);
+  const restantes = idsProcedimientosDe(item).filter((x) => x !== pId);
   try {
     if (type === "indicador") {
-      await mppStore.deleteIndicador(id);
+      await mppStore.updateIndicador(id, { id_procedimientos: restantes });
       await mppStore.fetchIndicadores();
     } else if (type === "normativa") {
-      await mppStore.deleteNormativa(id);
+      await mppStore.updateNormativa(id, { id_procedimientos: restantes });
       await mppStore.fetchNormativas();
     } else if (type === "sistema") {
-      await mppStore.deleteSistemaInformacion(id);
+      await mppStore.updateSistemaInformacion(id, { id_procedimientos: restantes });
       await mppStore.fetchSistemasInformacion();
     } else if (type === "equipo") {
-      await mppStore.deleteEquipo(id);
+      await mppStore.updateEquipo(id, { id_procedimientos: restantes });
       await mppStore.fetchEquipos();
     }
-    showNotification("Recurso eliminado con éxito", "success");
+    showNotification("Recurso quitado del procedimiento", "success");
   } catch (err) {
-    console.error("Error al eliminar recurso:", err);
-    showNotification("Error al intentar eliminar el recurso", "error");
+    console.error("Error al quitar recurso:", err);
+    showNotification(apiErrorMessage(err, "Error al quitar el recurso"), "error");
   }
 };
 
