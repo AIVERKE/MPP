@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { SeguridadService } from '../seguridad/seguridad.service';
 import { FlujoController } from './flujo.controller';
 import { FlujoService } from './flujo.service';
+import { FlujoMatrizService } from './flujo-matriz.service';
 
 const mockFlujoService = () => ({
   createFigura: jest.fn(),
@@ -51,6 +52,14 @@ describe('FlujoController', () => {
       providers: [
         { provide: SeguridadService, useValue: mockSeguridadService },
         { provide: FlujoService, useValue: mockFlujoService() },
+        {
+          provide: FlujoMatrizService,
+          useValue: {
+            obtenerMatriz: jest.fn(),
+            guardarFila: jest.fn(),
+            eliminarFila: jest.fn(),
+          },
+        },
       ],
     }).compile();
 

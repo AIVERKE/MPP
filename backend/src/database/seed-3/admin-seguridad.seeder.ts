@@ -1,6 +1,7 @@
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { describirPassword, passwordAdminSeed } from '../seed-guard';
 import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
 import { Rol } from '../../modules/seguridad/entities/rol.entity';
 import {
@@ -15,7 +16,7 @@ import {
  *
  * Credenciales:
  *   username: admin
- *   password: Admin123!
+ *   password: SEED_ADMIN_PASSWORD (fuera de producción, por defecto Admin123!)
  *   correo:   admin@mpp.com
  *   rol:      Super admin
  */
@@ -74,7 +75,8 @@ export default class AdminSeguridadSeeder implements Seeder {
       }
     }
 
-    const passwordHash = await bcrypt.hash('Admin123!', 10);
+    const password = passwordAdminSeed('Admin123!');
+    const passwordHash = await bcrypt.hash(password.password, 10);
 
     let admin = await userRepo.findOne({
       where: { username: 'admin' },
@@ -125,7 +127,7 @@ export default class AdminSeguridadSeeder implements Seeder {
     console.log('========================================');
     console.log('  Usuario Super admin listo');
     console.log('  username: admin');
-    console.log('  password: Admin123!');
+    console.log(`  password: ${describirPassword(password)}`);
     console.log('  correo:   admin@mpp.com');
     console.log('  rol:      Super admin');
     console.log('========================================');

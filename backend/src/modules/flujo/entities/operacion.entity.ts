@@ -8,11 +8,13 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   DeleteDateColumn,
+  Index,
 } from 'typeorm';
 import { Procedimiento } from '../../procesos/entities/procedimiento.entity';
 import { OperacionCargo } from './operacion-cargo.entity';
 import { Actividad } from './actividad.entity';
 
+@Index('IDX_Operacion_id_procedimiento', ['id_procedimiento'])
 @Entity('Operacion')
 export class Operacion {
   @PrimaryGeneratedColumn()

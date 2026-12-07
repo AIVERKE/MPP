@@ -5,9 +5,14 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 import { Usuario } from '../../seguridad/entities/usuario.entity';
 
+@Index('IDX_Auditoria_Cambios_registro', [
+  'tablaAfectada',
+  'idRegistroOriginal',
+])
 @Entity('Auditoria_Cambios')
 export class AuditoriaCambios {
   @PrimaryGeneratedColumn()

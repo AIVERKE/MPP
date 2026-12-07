@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { Usuario } from './entities/usuario.entity';
 import { Rol } from './entities/rol.entity';
@@ -37,7 +37,27 @@ export class SeguridadService {
     private readonly alcanceRepository: Repository<UsuarioRolUnidad>,
     @InjectRepository(Unidad)
     private readonly unidadRepository: Repository<Unidad>,
+    private readonly dataSource: DataSource,
   ) {}
+
+  /**
+   * Guarda el usuario y, si se indican, reemplaza sus alcances: el borrado de
+   * los anteriores y el alta de los nuevos van en la misma transacción, y los
+   * nuevos ya vienen validados (antes se borraban y luego podía fallar la
+   * validación, dejando al usuario sin alcances).
+   */
+  private async guardarConAlcances(
+    usuario: Usuario,
+    alcances?: UsuarioRolUnidad[],
+  ): Promise<void> {
+    await this.dataSource.transaction(async (m) => {
+      if (alcances) {
+        await m.delete(UsuarioRolUnidad, { id_usuario: usuario.id_usuario });
+        usuario.alcances = alcances;
+      }
+      await m.save(usuario);
+    });
+  }
 
   private sanitize(usuario: Usuario) {
     const { password: _password, ...rest } = usuario;
@@ -307,6 +327,7 @@ export class SeguridadService {
       usuario.roles = await this.resolveRoles(dto.roles);
     }
 
+    let nuevosAlcances: UsuarioRolUnidad[] | undefined;
     if (dto.alcances !== undefined || dto.roles) {
       const rolesActuales = usuario.roles;
       const alcancesDto =
@@ -319,14 +340,13 @@ export class SeguridadService {
       // Filtrar alcances de roles que ya no tiene
       const roleIds = new Set(rolesActuales.map((r) => r.id_rol));
       const filtrados = alcancesDto.filter((a) => roleIds.has(a.id_rol));
-      await this.alcanceRepository.delete({ id_usuario: id });
-      usuario.alcances = await this.validateAndBuildAlcances(
+      nuevosAlcances = await this.validateAndBuildAlcances(
         filtrados,
         rolesActuales,
       );
     }
 
-    await this.usuarioRepository.save(usuario);
+    await this.guardarConAlcances(usuario, nuevosAlcances);
     return this.findOneUsuario(id);
   }
 
@@ -359,12 +379,11 @@ export class SeguridadService {
     const alcancesFiltrados = (usuario.alcances || [])
       .filter((a) => roleIds.has(a.id_rol))
       .map((a) => ({ id_rol: a.id_rol, id_unidad: a.id_unidad }));
-    await this.alcanceRepository.delete({ id_usuario: id });
-    usuario.alcances = await this.validateAndBuildAlcances(
+    const alcances = await this.validateAndBuildAlcances(
       alcancesFiltrados,
       usuario.roles,
     );
-    await this.usuarioRepository.save(usuario);
+    await this.guardarConAlcances(usuario, alcances);
     return this.findOneUsuario(id);
   }
 
@@ -373,12 +392,11 @@ export class SeguridadService {
     if (!usuario) {
       throw new NotFoundException(`Usuario con id ${id} no encontrado`);
     }
-    await this.alcanceRepository.delete({ id_usuario: id });
-    usuario.alcances = await this.validateAndBuildAlcances(
+    const alcances = await this.validateAndBuildAlcances(
       dto.alcances,
       usuario.roles || [],
     );
-    await this.usuarioRepository.save(usuario);
+    await this.guardarConAlcances(usuario, alcances);
     return this.findOneUsuario(id);
   }
 }

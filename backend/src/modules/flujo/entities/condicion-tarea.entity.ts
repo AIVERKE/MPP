@@ -7,9 +7,16 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   DeleteDateColumn,
+  Check,
+  Index,
 } from 'typeorm';
 import { Tarea } from './tarea.entity';
 
+@Index('IDX_CondicionTarea_id_tarea', ['id_tarea'])
+@Check(
+  'CHK_CondicionTarea_tipo_condicion',
+  `"tipo_condicion" IN ('if', 'else', 'fin_si')`,
+)
 @Entity('CondicionTarea')
 export class CondicionTarea {
   @PrimaryGeneratedColumn()

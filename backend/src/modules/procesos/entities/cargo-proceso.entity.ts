@@ -7,11 +7,13 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   DeleteDateColumn,
+  Index,
 } from 'typeorm';
 import { Proceso } from './proceso.entity';
 import { Cargo } from '../../estructura-organizacional/entities/cargo.entity';
 import { Unidad } from '../../estructura-organizacional/entities/unidad.entity';
 
+@Index('IDX_cargo_proceso_id_proceso', ['id_proceso'])
 @Entity('cargo_proceso')
 export class CargoProceso {
   @PrimaryGeneratedColumn()
@@ -37,7 +39,7 @@ export class CargoProceso {
   @JoinColumn({ name: 'id_proceso' })
   proceso: Proceso;
 
-  @ManyToOne(() => Unidad, { nullable: true })
+  @ManyToOne(() => Unidad, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'id_unidad' })
   unidad?: Unidad;
 

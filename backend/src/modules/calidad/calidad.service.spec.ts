@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { CalidadService } from './calidad.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { Normativa } from './entities/normativa.entity';
 import { Indicador } from './entities/indicador.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
@@ -27,6 +28,7 @@ describe('CalidadService', () => {
         { provide: getRepositoryToken(Normativa), useValue: mockRepository() },
         { provide: getRepositoryToken(Indicador), useValue: mockRepository() },
         { provide: AuditoriaService, useValue: mockAuditoriaService() },
+        { provide: DataSource, useValue: {} },
       ],
     }).compile();
 

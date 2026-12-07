@@ -123,6 +123,8 @@ export class MofService implements OnModuleInit {
         sigla: u.codigo,
         nivel: u.nivel,
         tipo_unidad: u.tipo,
+        // Una unidad que vuelve a aparecer en el MOF se restaura.
+        deletedAt: null as unknown as Date,
       }));
 
       // Upsert: preserva los IDs existentes y sus relaciones con procesos
@@ -313,9 +315,15 @@ export class MofService implements OnModuleInit {
 
       const cargosMap = new Map<
         number,
-        { id_cargo: number; nombre: string; descripcion: string }
+        {
+          id_cargo: number;
+          nombre: string;
+          descripcion: string;
+          deletedAt: Date;
+        }
       >();
       const unitCargosMap = new Map<number, number[]>();
+      const unidadesFallidas: number[] = [];
 
       this.logger.log(`Procesando ${unidades.length} unidades en lotes...`);
 
@@ -349,6 +357,8 @@ export class MofService implements OnModuleInit {
                     id_cargo: p.id,
                     nombre: p.descripcion,
                     descripcion: p.detalle || '',
+                    // Un cargo que vuelve a aparecer en el MOF se restaura.
+                    deletedAt: null as unknown as Date,
                   });
                 }
                 cargoIds.push(p.id);
@@ -360,6 +370,7 @@ export class MofService implements OnModuleInit {
               this.logger.warn(
                 `Saltando unidad ${unidad.id_unidad} debido a error: ${message}`,
               );
+              unidadesFallidas.push(unidad.id_unidad);
             }
           }),
         );
@@ -385,9 +396,15 @@ export class MofService implements OnModuleInit {
         );
         await queryRunner.manager.upsert(Cargo, cargosToSave, ['id_cargo']);
 
-        // Soft delete: desactivar los cargos que ya no existen en el MOF
+        // Soft delete: desactivar los cargos que ya no existen en el MOF.
+        // Si alguna unidad falló, su personal no está en el mapa: borrar
+        // "lo que no vino" desactivaría cargos que siguen existiendo.
         const mofCargoIds = Array.from(cargosMap.keys());
-        if (mofCargoIds.length > 0) {
+        if (unidadesFallidas.length > 0) {
+          this.logger.warn(
+            `No se desactivan cargos: ${unidadesFallidas.length} unidad(es) fallaron (${unidadesFallidas.join(', ')}).`,
+          );
+        } else if (mofCargoIds.length > 0) {
           await queryRunner.manager
             .createQueryBuilder()
             .softDelete()
@@ -435,6 +452,8 @@ export class MofService implements OnModuleInit {
         return {
           total_cargos: cargosToSave.length,
           unidades_procesadas: unitCargosMap.size,
+          unidades_fallidas: unidadesFallidas,
+          cargos_desactivados: unidadesFallidas.length === 0,
           timestamp: new Date(),
         };
       } catch (error) {

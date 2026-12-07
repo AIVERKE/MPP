@@ -10,8 +10,11 @@ import {
   UseGuards,
   Req,
   Query,
+  Put,
 } from '@nestjs/common';
 import { FlujoService } from './flujo.service';
+import { FlujoMatrizService } from './flujo-matriz.service';
+import { GuardarFilaMatrizDto } from './dto/fila-matriz.dto';
 import {
   ApiTags,
   ApiOperation,
@@ -42,10 +45,84 @@ import {
   UpdateCondicionTareaDto,
 } from './dto/condicion-tarea.dto';
 
+type RequestConUsuario = { user?: { userId?: number | string } };
+
 @ApiTags('Flujo de Procedimientos')
 @Controller('flujo')
 export class FlujoController {
-  constructor(private readonly service: FlujoService) {}
+  constructor(
+    private readonly service: FlujoService,
+    private readonly matrizService: FlujoMatrizService,
+  ) {}
+
+  // --- Matriz de un procedimiento ---
+
+  @ApiBearerAuth()
+  @Get('procedimientos/:id/matriz')
+  @ApiOperation({
+    summary: 'Matriz completa de un procedimiento (Consultor: solo publicados)',
+    description:
+      'Una fila por operación con su actividad, tarea (y condiciones), responsable, riesgo, control, requisitos y referencia, más los ids de cada registro.',
+  })
+  @ApiParam({ name: 'id', description: 'ID del procedimiento' })
+  @ApiNotFoundResponse({ description: 'Procedimiento no encontrado.' })
+  obtenerMatriz(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.matrizService.obtenerMatriz(
+      id,
+      req.user?.userId ? Number(req.user.userId) : undefined,
+    );
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(DenySoloConsultorGuard)
+  @Put('procedimientos/:id/filas')
+  @ApiOperation({
+    summary: 'Crear o actualizar una fila de la matriz en una sola transacción',
+    description:
+      'Sin ids.operacion crea la fila. Un texto vacío, id_accion null o id_cargo_responsable null borran el registro correspondiente; un campo ausente no se toca. Devuelve los ids de la fila.',
+  })
+  @ApiParam({ name: 'id', description: 'ID del procedimiento' })
+  @ApiBody({ type: GuardarFilaMatrizDto })
+  @ApiBadRequestResponse({
+    description: 'Datos inválidos o ids que no pertenecen a la fila.',
+  })
+  guardarFila(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: GuardarFilaMatrizDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.matrizService.guardarFila(
+      id,
+      dto,
+      req.user?.userId ? Number(req.user.userId) : undefined,
+    );
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(DenySoloConsultorGuard)
+  @Delete('procedimientos/:id/filas/:idOperacion')
+  @ApiOperation({
+    summary: 'Eliminar una fila de la matriz con todo lo que cuelga de ella',
+  })
+  @ApiParam({ name: 'id', description: 'ID del procedimiento' })
+  @ApiParam({ name: 'idOperacion', description: 'ID de la operación (fila)' })
+  @ApiNotFoundResponse({
+    description: 'La fila no existe en el procedimiento.',
+  })
+  eliminarFila(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idOperacion', ParseIntPipe) idOperacion: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.matrizService.eliminarFila(
+      id,
+      idOperacion,
+      req.user?.userId ? Number(req.user.userId) : undefined,
+    );
+  }
 
   // --- Operaciones ---
 

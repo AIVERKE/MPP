@@ -9,11 +9,21 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   DeleteDateColumn,
+  Check,
+  Index,
 } from 'typeorm';
 import { Proceso } from './proceso.entity';
 import { Unidad } from '../../estructura-organizacional/entities/unidad.entity';
 import { Usuario } from '../../seguridad/entities/usuario.entity';
 
+@Index('UQ_Procedimiento_codigo_activo', ['codigo'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
+@Check(
+  'CHK_Procedimiento_estado_version',
+  `"estado_version" IN ('Borrador', 'En revisión', 'Aprobado', 'Renovado')`,
+)
 @Entity('Procedimiento')
 export class Procedimiento {
   @PrimaryGeneratedColumn()
@@ -22,7 +32,8 @@ export class Procedimiento {
   @Column({ name: 'id_proceso' })
   id_proceso: number;
 
-  @Column({ unique: true, nullable: true })
+  // Único entre registros activos: ver índice UQ_*_codigo_activo.
+  @Column({ nullable: true })
   codigo: string;
 
   @Column()

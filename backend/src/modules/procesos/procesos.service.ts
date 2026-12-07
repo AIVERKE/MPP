@@ -28,6 +28,13 @@ import {
   ROLES_MPP,
   esEstadoPublicado,
 } from '../seguridad/roles.constants';
+import {
+  DestinoAuditado,
+  eliminarAuditado,
+  guardarAuditado,
+} from '../versiones/persistencia-auditada';
+import { aplicarCambios } from '../../common/aplicar-cambios.util';
+import { borrarFlujoDeProcedimiento } from '../flujo/flujo-cascada';
 
 export type ProcedimientosListFilters = {
   q?: string;
@@ -57,6 +64,24 @@ export class ProcesosService {
     private readonly seguridadService: SeguridadService,
     private readonly dataSource: DataSource,
   ) {}
+
+  private get destinoProceso(): DestinoAuditado<Proceso> {
+    return {
+      tabla: 'Proceso',
+      repo: this.procesoRepository,
+      pk: 'id_proceso',
+      leer: (id, m) => this.findOneProceso(id, m),
+    };
+  }
+
+  private get destinoCargoProceso(): DestinoAuditado<CargoProceso> {
+    return {
+      tabla: 'CargoProceso',
+      repo: this.cargoProcesoRepository,
+      pk: 'id',
+      leer: (id, m) => this.findOneCargoProceso(id, m),
+    };
+  }
 
   private async resolveUnidadIdsProcedimiento(
     procedimiento: Procedimiento,
@@ -186,17 +211,14 @@ export class ProcesosService {
     }
 
     try {
-      const saved = await this.procesoRepository.save(proceso);
-      const postSnapshot = await this.findOneProceso(saved.id_proceso);
-      await this.auditoriaService.registrarCambio(
-        'Proceso',
-        saved.id_proceso,
-        'CREATE',
-        {},
-        postSnapshot,
+      return await guardarAuditado(
+        this.dataSource,
+        this.auditoriaService,
+        this.destinoProceso,
+        proceso,
+        null,
         idUsuario,
       );
-      return postSnapshot;
     } catch (error) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       if (error.code === '23505') {
@@ -214,8 +236,9 @@ export class ProcesosService {
     });
   }
 
-  async findOneProceso(id: number): Promise<Proceso> {
-    const proceso = await this.procesoRepository.findOne({
+  async findOneProceso(id: number, m?: EntityManager): Promise<Proceso> {
+    const repo = m ? m.getRepository(Proceso) : this.procesoRepository;
+    const proceso = await repo.findOne({
       where: { id_proceso: id },
       relations: ['unidades', 'cargoProcesos', 'cargoProcesos.cargo', 'cargoProcesos.unidad'],
     });
@@ -261,18 +284,18 @@ export class ProcesosService {
       proceso.unidades = unidades;
     }
 
+    // cargoProcesos es OneToMany: se gestiona desde /cargo-procesos.
+    delete (proceso as Partial<Proceso>).cargoProcesos;
+
     try {
-      await this.procesoRepository.save(proceso);
-      const postSnapshot = await this.findOneProceso(id);
-      await this.auditoriaService.registrarCambio(
-        'Proceso',
-        id,
-        'UPDATE',
+      return await guardarAuditado(
+        this.dataSource,
+        this.auditoriaService,
+        this.destinoProceso,
+        proceso,
         preSnapshot,
-        postSnapshot,
         idUsuario,
       );
-      return postSnapshot;
     } catch (error) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       if (error.code === '23505') {
@@ -287,14 +310,20 @@ export class ProcesosService {
   async removeProceso(id: number, idUsuario?: number): Promise<void> {
     await this.seguridadService.assertNoSoloConsultor(idUsuario);
     const proceso = await this.findOneProceso(id);
-    const preSnapshot = cloneEntity(proceso);
-    await this.procesoRepository.softRemove(proceso);
-    await this.auditoriaService.registrarCambio(
-      'Proceso',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
+    const enUso = await this.procedimientoRepository.count({
+      where: { id_proceso: id },
+    });
+    if (enUso > 0) {
+      throw new ConflictException(
+        `El proceso tiene ${enUso} procedimiento(s); elimínelos o muévalos a otro proceso antes`,
+      );
+    }
+    delete (proceso as Partial<Proceso>).cargoProcesos;
+    await eliminarAuditado(
+      this.dataSource,
+      this.auditoriaService,
+      this.destinoProceso,
+      proceso,
       idUsuario,
     );
   }
@@ -307,6 +336,7 @@ export class ProcesosService {
   ): Promise<Procedimiento> {
     const roleNames = await this.assertPuedeMutarProcedimiento(idUsuario);
     const { id_instalaciones, ...procedimientoData } = createDto;
+    await this.assertProcesoExiste(procedimientoData.id_proceso);
 
     // Verificar unicidad de código
     if (procedimientoData.codigo) {
@@ -582,7 +612,11 @@ export class ProcesosService {
       }
     }
 
-    Object.assign(procedimiento, procedimientoData);
+    if (procedimientoData.id_proceso != null) {
+      await this.assertProcesoExiste(procedimientoData.id_proceso);
+    }
+
+    aplicarCambios(procedimiento, procedimientoData, { id_proceso: 'proceso' });
 
     const estadoCambio =
       nuevoEstado !== undefined &&
@@ -674,15 +708,35 @@ export class ProcesosService {
     await this.assertPuedeMutarProcedimiento(idUsuario);
     const procedimiento = await this.findOneProcedimiento(id);
     const preSnapshot = cloneEntity(procedimiento);
-    await this.procedimientoRepository.softRemove(procedimiento);
-    await this.auditoriaService.registrarCambio(
-      'Procedimiento',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
-      idUsuario,
-    );
+    // El procedimiento y todo su flujo se borran juntos (o nada).
+    await this.dataSource.transaction(async (manager) => {
+      await borrarFlujoDeProcedimiento(
+        { manager, auditoria: this.auditoriaService, idUsuario },
+        id,
+      );
+      await manager.softDelete(Procedimiento, { id_procedimiento: id });
+      await this.auditoriaService.registrarCambio(
+        'Procedimiento',
+        id,
+        'DELETE',
+        preSnapshot,
+        null,
+        idUsuario,
+        undefined,
+        manager,
+      );
+    });
+  }
+
+  private async assertProcesoExiste(idProceso: number): Promise<void> {
+    const existe = await this.procesoRepository.exists({
+      where: { id_proceso: idProceso },
+    });
+    if (!existe) {
+      throw new BadRequestException(
+        `El proceso con ID ${idProceso} no existe.`,
+      );
+    }
   }
 
   // --- CargoProcesos ---
@@ -723,17 +777,14 @@ export class ProcesosService {
     }
 
     const cargoProceso = this.cargoProcesoRepository.create(createDto);
-    const saved = await this.cargoProcesoRepository.save(cargoProceso);
-    const postSnapshot = await this.findOneCargoProceso(saved.id);
-    await this.auditoriaService.registrarCambio(
-      'CargoProceso',
-      saved.id,
-      'CREATE',
-      {},
-      postSnapshot,
+    return guardarAuditado(
+      this.dataSource,
+      this.auditoriaService,
+      this.destinoCargoProceso,
+      cargoProceso,
+      null,
       idUsuario,
     );
-    return postSnapshot;
   }
 
   async findAllCargoProcesos(): Promise<CargoProceso[]> {
@@ -742,8 +793,14 @@ export class ProcesosService {
     });
   }
 
-  async findOneCargoProceso(id: number): Promise<CargoProceso> {
-    const cargoProceso = await this.cargoProcesoRepository.findOne({
+  async findOneCargoProceso(
+    id: number,
+    m?: EntityManager,
+  ): Promise<CargoProceso> {
+    const repo = m
+      ? m.getRepository(CargoProceso)
+      : this.cargoProcesoRepository;
+    const cargoProceso = await repo.findOne({
       where: { id },
       relations: ['cargo', 'proceso', 'unidad'],
     });
@@ -794,31 +851,29 @@ export class ProcesosService {
       }
     }
 
-    Object.assign(cargoProceso, updateDto);
-    await this.cargoProcesoRepository.save(cargoProceso);
-    const postSnapshot = await this.findOneCargoProceso(id);
-    await this.auditoriaService.registrarCambio(
-      'CargoProceso',
-      id,
-      'UPDATE',
+    aplicarCambios(cargoProceso, updateDto, {
+      id_cargo: 'cargo',
+      id_proceso: 'proceso',
+      id_unidad: 'unidad',
+    });
+    return guardarAuditado(
+      this.dataSource,
+      this.auditoriaService,
+      this.destinoCargoProceso,
+      cargoProceso,
       preSnapshot,
-      postSnapshot,
       idUsuario,
     );
-    return postSnapshot;
   }
 
   async removeCargoProceso(id: number, idUsuario?: number): Promise<void> {
     await this.seguridadService.assertNoSoloConsultor(idUsuario);
     const cargoProceso = await this.findOneCargoProceso(id);
-    const preSnapshot = cloneEntity(cargoProceso);
-    await this.cargoProcesoRepository.softRemove(cargoProceso);
-    await this.auditoriaService.registrarCambio(
-      'CargoProceso',
-      id,
-      'DELETE',
-      preSnapshot,
-      null,
+    await eliminarAuditado(
+      this.dataSource,
+      this.auditoriaService,
+      this.destinoCargoProceso,
+      cargoProceso,
       idUsuario,
     );
   }

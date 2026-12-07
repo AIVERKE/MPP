@@ -7,9 +7,11 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   DeleteDateColumn,
+  Index,
 } from 'typeorm';
 import { Operacion } from '../../flujo/entities/operacion.entity';
 
+@Index('IDX_Riesgo_id_operacion', ['id_operacion'])
 @Entity('Riesgo')
 export class Riesgo {
   @PrimaryGeneratedColumn()

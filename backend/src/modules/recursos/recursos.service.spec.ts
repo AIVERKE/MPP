@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { RecursosService } from './recursos.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { Requisitos } from './entities/requisitos.entity';
 import { Riesgo } from './entities/riesgo.entity';
 import { Control } from './entities/control.entity';
@@ -48,6 +49,7 @@ describe('RecursosService', () => {
         },
         { provide: getRepositoryToken(Operacion), useValue: mockRepository() },
         { provide: AuditoriaService, useValue: mockAuditoriaService() },
+        { provide: DataSource, useValue: {} },
       ],
     }).compile();
 

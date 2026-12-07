@@ -7,10 +7,13 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   DeleteDateColumn,
+  Index,
 } from 'typeorm';
 import { Actividad } from './actividad.entity';
 import { Accion } from './accion.entity';
 
+@Index('IDX_Tarea_id_actividad', ['id_actividad'])
+@Index('IDX_Tarea_id_accion', ['id_accion'])
 @Entity('Tarea')
 export class Tarea {
   @PrimaryGeneratedColumn()
