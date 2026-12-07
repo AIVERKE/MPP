@@ -152,7 +152,8 @@ const compraBienes: ProcedimientoDemo = {
         tipo: 'Formulario',
       },
       riesgo: {
-        descripcion: 'Requerimiento incompleto o sin justificación de la necesidad',
+        descripcion:
+          'Requerimiento incompleto o sin justificación de la necesidad',
         nivel: 'Medio',
       },
       control: {
@@ -166,7 +167,8 @@ const compraBienes: ProcedimientoDemo = {
       carril: 'DIR',
       figura: 'rectangulo',
       actividad: 'Elaboración de la solicitud de compra',
-      tarea: 'Elabora y firma la solicitud de compra con especificaciones técnicas.',
+      tarea:
+        'Elabora y firma la solicitud de compra con especificaciones técnicas.',
       textoFigura: 'Elabora solicitud con especificaciones técnicas',
       requisito: 'Requerimiento registrado y especificaciones técnicas',
       solicitante: 'Secretaria de la carrera',
@@ -190,7 +192,8 @@ const compraBienes: ProcedimientoDemo = {
       carril: 'PRES',
       figura: 'rombo',
       actividad: 'Verificación presupuestaria',
-      tarea: 'Verifica la disponibilidad presupuestaria en la partida correspondiente.',
+      tarea:
+        'Verifica la disponibilidad presupuestaria en la partida correspondiente.',
       textoFigura: '¿Existe presupuesto?',
       requisito: 'Solicitud de compra firmada',
       solicitante: 'Director/a de carrera',
@@ -204,7 +207,8 @@ const compraBienes: ProcedimientoDemo = {
         nivel: 'Alto',
       },
       control: {
-        descripcion: 'Consulta de saldo en el sistema presupuestario antes de certificar',
+        descripcion:
+          'Consulta de saldo en el sistema presupuestario antes de certificar',
         tipo: 'Preventivo',
       },
       salida: 'Certificación presupuestaria o informe de no disponibilidad',
@@ -219,13 +223,15 @@ const compraBienes: ProcedimientoDemo = {
       carril: 'ADQ',
       figura: 'hexagono',
       actividad: 'Preparación del proceso de contratación',
-      tarea: 'Prepara el proceso y solicita al menos tres cotizaciones a proveedores.',
+      tarea:
+        'Prepara el proceso y solicita al menos tres cotizaciones a proveedores.',
       textoFigura: 'Prepara proceso y solicita cotizaciones',
       requisito: 'Certificación presupuestaria',
       solicitante: 'Jefe del Departamento de Presupuesto',
       referencia: {
         codigo: 'DS-0181',
-        nombre: 'Normas Básicas del Sistema de Administración de Bienes y Servicios',
+        nombre:
+          'Normas Básicas del Sistema de Administración de Bienes y Servicios',
         tipo: 'Norma',
       },
       riesgo: {
@@ -243,7 +249,8 @@ const compraBienes: ProcedimientoDemo = {
       carril: 'ADQ',
       figura: 'rombo',
       actividad: 'Evaluación del monto de la contratación',
-      tarea: 'Evalúa si el monto adjudicado supera el límite de autorización de la División.',
+      tarea:
+        'Evalúa si el monto adjudicado supera el límite de autorización de la División.',
       textoFigura: '¿Monto supera Bs 20.000?',
       requisito: 'Cuadro comparativo de cotizaciones',
       solicitante: 'Jefe de la División de Adquisiciones',
@@ -253,7 +260,8 @@ const compraBienes: ProcedimientoDemo = {
         tipo: 'Resolución',
       },
       riesgo: {
-        descripcion: 'Fraccionamiento de compras para evitar autorización superior',
+        descripcion:
+          'Fraccionamiento de compras para evitar autorización superior',
         nivel: 'Alto',
       },
       control: {
@@ -306,7 +314,8 @@ const compraBienes: ProcedimientoDemo = {
         tipo: 'Formulario',
       },
       riesgo: {
-        descripcion: 'Orden de compra con datos distintos a la cotización adjudicada',
+        descripcion:
+          'Orden de compra con datos distintos a la cotización adjudicada',
         nivel: 'Medio',
       },
       control: {
@@ -320,7 +329,8 @@ const compraBienes: ProcedimientoDemo = {
       carril: 'BIEN',
       figura: 'rectangulo',
       actividad: 'Recepción e ingreso a inventario',
-      tarea: 'Recepciona los bienes, verifica su conformidad y los registra en inventario.',
+      tarea:
+        'Recepciona los bienes, verifica su conformidad y los registra en inventario.',
       textoFigura: 'Recepciona bienes e ingresa a inventario (ir a paso 10)',
       requisito: 'Orden de compra y nota de entrega del proveedor',
       solicitante: 'Proveedor adjudicado',
@@ -344,7 +354,8 @@ const compraBienes: ProcedimientoDemo = {
       carril: 'SEC',
       figura: 'paralelogramo',
       actividad: 'Notificación de falta de presupuesto',
-      tarea: 'Notifica a la unidad solicitante que no existe disponibilidad presupuestaria.',
+      tarea:
+        'Notifica a la unidad solicitante que no existe disponibilidad presupuestaria.',
       textoFigura: 'Notifica falta de presupuesto',
       requisito: 'Informe de no disponibilidad presupuestaria',
       solicitante: 'Jefe del Departamento de Presupuesto',
@@ -354,7 +365,8 @@ const compraBienes: ProcedimientoDemo = {
         tipo: 'Formulario',
       },
       riesgo: {
-        descripcion: 'El solicitante no es informado y reitera el requerimiento',
+        descripcion:
+          'El solicitante no es informado y reitera el requerimiento',
         nivel: 'Bajo',
       },
       control: {
@@ -416,7 +428,8 @@ const compraBienes: ProcedimientoDemo = {
   indicadores: [
     {
       denominacion: 'Tiempo promedio de atención de compras menores (Demo)',
-      descripcion: 'Mide los días hábiles entre el requerimiento y el ingreso a inventario.',
+      descripcion:
+        'Mide los días hábiles entre el requerimiento y el ingreso a inventario.',
       formula: 'Σ(días de atención por compra) / N° de compras atendidas',
       unidad_medida: 'Días hábiles',
       fuente_datos: 'Hojas de ruta y actas de recepción',
@@ -426,7 +439,8 @@ const compraBienes: ProcedimientoDemo = {
     },
     {
       denominacion: 'Porcentaje de compras con tres cotizaciones (Demo)',
-      descripcion: 'Mide el cumplimiento de la competencia mínima en compras menores.',
+      descripcion:
+        'Mide el cumplimiento de la competencia mínima en compras menores.',
       formula: '(Compras con 3 o más cotizaciones / Total de compras) x 100',
       unidad_medida: 'Porcentaje',
       fuente_datos: 'Cuadros comparativos de la División de Adquisiciones',
@@ -439,13 +453,16 @@ const compraBienes: ProcedimientoDemo = {
     {
       codigo: 'LEY-1178',
       nombre: 'Ley N° 1178 de Administración y Control Gubernamentales (SAFCO)',
-      descripcion: 'Regula los sistemas de administración y control de los recursos del Estado.',
+      descripcion:
+        'Regula los sistemas de administración y control de los recursos del Estado.',
       fecha_emision: '1990-07-20',
     },
     {
       codigo: 'DS-0181',
-      nombre: 'D.S. N° 0181 Normas Básicas del Sistema de Administración de Bienes y Servicios',
-      descripcion: 'Establece las modalidades y procedimientos de contratación de bienes y servicios.',
+      nombre:
+        'D.S. N° 0181 Normas Básicas del Sistema de Administración de Bienes y Servicios',
+      descripcion:
+        'Establece las modalidades y procedimientos de contratación de bienes y servicios.',
       fecha_emision: '2009-06-28',
     },
   ],
@@ -456,11 +473,13 @@ const compraBienes: ProcedimientoDemo = {
   equipos: [
     {
       nombre: 'Computadora de escritorio - Adquisiciones (Demo)',
-      descripcion: 'Equipo para la elaboración de cuadros comparativos y órdenes de compra.',
+      descripcion:
+        'Equipo para la elaboración de cuadros comparativos y órdenes de compra.',
     },
     {
       nombre: 'Lector de código de barras - Inventarios (Demo)',
-      descripcion: 'Equipo para el registro y etiquetado de bienes en inventario.',
+      descripcion:
+        'Equipo para el registro y etiquetado de bienes en inventario.',
     },
   ],
 };
@@ -531,7 +550,8 @@ const diplomaAcademico: ProcedimientoDemo = {
       carril: 'SEC',
       figura: 'rectangulo',
       actividad: 'Verificación documental',
-      tarea: 'Verifica certificado de notas, acta de defensa y depósito bancario.',
+      tarea:
+        'Verifica certificado de notas, acta de defensa y depósito bancario.',
       textoFigura: 'Verifica requisitos documentales',
       requisito: 'Certificado de notas, acta de defensa y depósito bancario',
       solicitante: 'Egresado de la carrera',
@@ -575,7 +595,8 @@ const diplomaAcademico: ProcedimientoDemo = {
       salida: 'Expediente aceptado u observado',
       plazo: 0.5,
       decision: {
-        expresion: 'Todos los requisitos de la lista están presentes y vigentes',
+        expresion:
+          'Todos los requisitos de la lista están presentes y vigentes',
         si: 5,
         no: 4,
       },
@@ -584,7 +605,8 @@ const diplomaAcademico: ProcedimientoDemo = {
       carril: 'SEC',
       figura: 'paralelogramo',
       actividad: 'Devolución del expediente observado',
-      tarea: 'Devuelve el expediente al egresado con las observaciones para subsanar.',
+      tarea:
+        'Devuelve el expediente al egresado con las observaciones para subsanar.',
       textoFigura: 'Devuelve expediente observado (vuelve a paso 2)',
       requisito: 'Expediente observado',
       solicitante: 'Secretaria de la carrera',
@@ -608,7 +630,8 @@ const diplomaAcademico: ProcedimientoDemo = {
       carril: 'DIR',
       figura: 'rectangulo',
       actividad: 'Conformidad de la carrera',
-      tarea: 'Revisa y firma el informe de conclusión de estudios y lo remite a Títulos.',
+      tarea:
+        'Revisa y firma el informe de conclusión de estudios y lo remite a Títulos.',
       textoFigura: 'Firma informe de conclusión de estudios',
       requisito: 'Expediente completo',
       solicitante: 'Secretaria de la carrera',
@@ -622,7 +645,8 @@ const diplomaAcademico: ProcedimientoDemo = {
         nivel: 'Medio',
       },
       control: {
-        descripcion: 'Visto bueno de la secretaria en el informe antes de la firma',
+        descripcion:
+          'Visto bueno de la secretaria en el informe antes de la firma',
         tipo: 'Preventivo',
       },
       salida: 'Informe de conclusión de estudios firmado',
@@ -632,7 +656,8 @@ const diplomaAcademico: ProcedimientoDemo = {
       carril: 'TIT',
       figura: 'hexagono',
       actividad: 'Preparación del diploma',
-      tarea: 'Prepara el diploma y registra los datos en el sistema de títulos.',
+      tarea:
+        'Prepara el diploma y registra los datos en el sistema de títulos.',
       textoFigura: 'Prepara diploma y registra en sistema',
       requisito: 'Informe de conclusión de estudios firmado',
       solicitante: 'Director/a de carrera',
@@ -646,7 +671,8 @@ const diplomaAcademico: ProcedimientoDemo = {
         nivel: 'Alto',
       },
       control: {
-        descripcion: 'Doble verificación de datos contra la cédula de identidad',
+        descripcion:
+          'Doble verificación de datos contra la cédula de identidad',
         tipo: 'Detectivo',
       },
       salida: 'Diploma impreso y registro en el sistema',
@@ -685,7 +711,8 @@ const diplomaAcademico: ProcedimientoDemo = {
       carril: 'SG',
       figura: 'rectangulo',
       actividad: 'Firma del diploma',
-      tarea: 'Firma el Diploma Académico y lo devuelve a la División de Títulos.',
+      tarea:
+        'Firma el Diploma Académico y lo devuelve a la División de Títulos.',
       textoFigura: 'Firma el Diploma Académico',
       requisito: 'Diploma validado',
       solicitante: 'Jefe de la División de Títulos y Diplomas',
@@ -723,7 +750,8 @@ const diplomaAcademico: ProcedimientoDemo = {
         nivel: 'Alto',
       },
       control: {
-        descripcion: 'Firma del titulado en el libro de entregas con verificación de identidad',
+        descripcion:
+          'Firma del titulado en el libro de entregas con verificación de identidad',
         tipo: 'Preventivo',
       },
       salida: 'Registro de entrega firmado',
@@ -781,7 +809,8 @@ const diplomaAcademico: ProcedimientoDemo = {
   indicadores: [
     {
       denominacion: 'Tiempo promedio de emisión de diplomas (Demo)',
-      descripcion: 'Mide los días hábiles desde la solicitud hasta la entrega del diploma.',
+      descripcion:
+        'Mide los días hábiles desde la solicitud hasta la entrega del diploma.',
       formula: 'Σ(días por trámite) / N° de diplomas entregados',
       unidad_medida: 'Días hábiles',
       fuente_datos: 'Sistema de Títulos',
@@ -804,17 +833,21 @@ const diplomaAcademico: ProcedimientoDemo = {
     {
       codigo: 'EST-ORG-01',
       nombre: 'Estatuto Orgánico de la Universidad',
-      descripcion: 'Norma institucional que define atribuciones de autoridades y unidades.',
+      descripcion:
+        'Norma institucional que define atribuciones de autoridades y unidades.',
       fecha_emision: '2015-03-10',
     },
     {
       codigo: 'REG-TIT-01',
       nombre: 'Reglamento de Títulos y Grados',
-      descripcion: 'Establece requisitos y procedimientos para la emisión de diplomas y títulos.',
+      descripcion:
+        'Establece requisitos y procedimientos para la emisión de diplomas y títulos.',
       fecha_emision: '2019-08-15',
     },
   ],
-  sistemas: [{ nombre: 'Sistema de Títulos y Diplomas (Demo)', version: '3.1' }],
+  sistemas: [
+    { nombre: 'Sistema de Títulos y Diplomas (Demo)', version: '3.1' },
+  ],
   equipos: [
     {
       nombre: 'Impresora de seguridad para diplomas (Demo)',
@@ -874,7 +907,8 @@ const reclamos: ProcedimientoDemo = {
       carril: 'DEF',
       figura: 'circulo',
       actividad: 'Recepción del reclamo',
-      tarea: 'Recibe el reclamo verbal o escrito del miembro de la comunidad universitaria.',
+      tarea:
+        'Recibe el reclamo verbal o escrito del miembro de la comunidad universitaria.',
       textoFigura: 'Inicio: recibe reclamo',
       requisito: 'Reclamo escrito o declaración verbal',
       solicitante: 'Estudiante, docente o administrativo',
@@ -951,7 +985,8 @@ const reclamos: ProcedimientoDemo = {
       carril: 'DEF',
       figura: 'paralelogramo',
       actividad: 'Derivación del reclamo',
-      tarea: 'Deriva el reclamo a la instancia competente y notifica al reclamante.',
+      tarea:
+        'Deriva el reclamo a la instancia competente y notifica al reclamante.',
       textoFigura: 'Deriva a la instancia competente (ir a paso 11)',
       requisito: 'Decisión de derivación',
       solicitante: 'Defensor/a universitario',
@@ -999,7 +1034,8 @@ const reclamos: ProcedimientoDemo = {
       carril: 'JUR',
       figura: 'rombo',
       actividad: 'Determinación de inspección',
-      tarea: 'Determina si el caso requiere una inspección o verificación de auditoría.',
+      tarea:
+        'Determina si el caso requiere una inspección o verificación de auditoría.',
       textoFigura: '¿Requiere inspección?',
       requisito: 'Informe legal preliminar',
       solicitante: 'Jefe del Departamento de Asesoría Jurídica',
@@ -1090,7 +1126,8 @@ const reclamos: ProcedimientoDemo = {
         nivel: 'Medio',
       },
       control: {
-        descripcion: 'Control de plazos del caso en el sistema de correspondencia',
+        descripcion:
+          'Control de plazos del caso en el sistema de correspondencia',
         tipo: 'Detectivo',
       },
       salida: 'Resolución firmada',
@@ -1100,7 +1137,8 @@ const reclamos: ProcedimientoDemo = {
       carril: 'DEF',
       figura: 'elipse',
       actividad: 'Notificación de la resolución',
-      tarea: 'Notifica la resolución al reclamante y a las partes involucradas.',
+      tarea:
+        'Notifica la resolución al reclamante y a las partes involucradas.',
       textoFigura: 'Notifica resolución a las partes',
       requisito: 'Resolución firmada',
       solicitante: 'Secretario/a General',
@@ -1195,28 +1233,38 @@ const reclamos: ProcedimientoDemo = {
     {
       codigo: 'LEY-2341',
       nombre: 'Ley N° 2341 de Procedimiento Administrativo',
-      descripcion: 'Regula la actividad administrativa y el procedimiento administrativo.',
+      descripcion:
+        'Regula la actividad administrativa y el procedimiento administrativo.',
       fecha_emision: '2002-04-23',
     },
     {
       codigo: 'REG-DDU-01',
       nombre: 'Reglamento de la Defensoría de los Derechos Universitarios',
-      descripcion: 'Define la competencia y el procedimiento de atención de reclamos.',
+      descripcion:
+        'Define la competencia y el procedimiento de atención de reclamos.',
       fecha_emision: '2018-05-02',
     },
   ],
   sistemas: [
-    { nombre: 'Sistema de Correspondencia y Hoja de Ruta (Demo)', version: '4.0' },
-    { nombre: 'Registro Digital de Casos de la Defensoría (Demo)', version: '1.2' },
+    {
+      nombre: 'Sistema de Correspondencia y Hoja de Ruta (Demo)',
+      version: '4.0',
+    },
+    {
+      nombre: 'Registro Digital de Casos de la Defensoría (Demo)',
+      version: '1.2',
+    },
   ],
   equipos: [
     {
       nombre: 'Computadora portátil - Defensoría (Demo)',
-      descripcion: 'Equipo para el registro de reclamos en atención presencial.',
+      descripcion:
+        'Equipo para el registro de reclamos en atención presencial.',
     },
     {
       nombre: 'Grabadora de audio - Entrevistas (Demo)',
-      descripcion: 'Equipo para el registro de declaraciones verbales con consentimiento.',
+      descripcion:
+        'Equipo para el registro de declaraciones verbales con consentimiento.',
     },
   ],
 };

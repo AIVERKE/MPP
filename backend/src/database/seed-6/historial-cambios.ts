@@ -55,7 +55,9 @@ const azar = (semilla: number) => {
 };
 
 const primeraFrase = (texto: string) => {
-  const corte = texto.search(/,| y concluye| mediante| verificando| garantizando/);
+  const corte = texto.search(
+    /,| y concluye| mediante| verificando| garantizando/,
+  );
   const base = corte > 20 ? texto.slice(0, corte) : texto;
   return base.trim().replace(/[.,;]$/, '') + '.';
 };
@@ -410,7 +412,8 @@ export async function registrarHistorialCompleto(
   }
 
   // ==== 3. Materialización ====================================================
-  const fin = Date.now() - (1 + (indice % 5)) * DIA * 60_000 - rnd(1, 8) * HORA * 60_000;
+  const fin =
+    Date.now() - (1 + (indice % 5)) * DIA * 60_000 - rnd(1, 8) * HORA * 60_000;
   const inicio = fin - t * 60_000;
   const fecha = (min: number) => new Date(inicio + min * 60_000);
   const snapshotProc = (e: EstadoProcedimiento, cuando: Date) => ({
