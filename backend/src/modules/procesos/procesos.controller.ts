@@ -23,6 +23,7 @@ import {
 import { DenySoloConsultorGuard } from '../auth/guards/deny-solo-consultor.guard';
 import { CreateProcesoDto, UpdateProcesoDto } from './dto/proceso.dto';
 import {
+  CambiarEstadoProcedimientoDto,
   CreateProcedimientoDto,
   UpdateProcedimientoDto,
 } from './dto/procedimiento.dto';
@@ -30,6 +31,8 @@ import {
   CreateCargoProcesoDto,
   UpdateCargoProcesoDto,
 } from './dto/cargo-proceso.dto';
+
+type RequestConUsuario = { user?: { userId?: number | string } };
 
 @ApiTags('Procesos')
 @Controller('procesos')
@@ -207,6 +210,81 @@ export class ProcesosController {
     return this.service.updateProcedimiento(
       id,
       updateDto,
+      req.user?.userId ? Number(req.user.userId) : undefined,
+    );
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(DenySoloConsultorGuard)
+  @Patch('procedimientos/:id/estado')
+  @ApiOperation({
+    summary: 'Cambiar el estado de versión de un procedimiento',
+    description:
+      'Borrador→En revisión: Elaborador con alcance. En revisión→Borrador: ' +
+      'Validador de Planificación, o Técnico con alcance. En revisión→Aprobado: ' +
+      'Validador Técnico con alcance, distinto del elaborador. Super admin: ' +
+      'cualquier transición salvo aprobar lo que elaboró.',
+  })
+  @ApiParam({ name: 'id', description: 'ID del procedimiento' })
+  @ApiResponse({ status: 200, description: 'Estado actualizado.' })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin rol o alcance para esa transición.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Transición no permitida desde el estado actual.',
+  })
+  cambiarEstadoProcedimiento(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CambiarEstadoProcedimientoDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.cambiarEstado(
+      id,
+      dto,
+      req.user?.userId ? Number(req.user.userId) : undefined,
+    );
+  }
+
+  @ApiBearerAuth()
+  @Get('procedimientos/:id/transiciones')
+  @ApiOperation({
+    summary:
+      'Estados a los que el usuario actual puede llevar el procedimiento',
+  })
+  @ApiParam({ name: 'id', description: 'ID del procedimiento' })
+  transicionesProcedimiento(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.transicionesDisponibles(
+      id,
+      req.user?.userId ? Number(req.user.userId) : undefined,
+    );
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(DenySoloConsultorGuard)
+  @Post('procedimientos/:id/nueva-version')
+  @ApiOperation({
+    summary: 'Crear una nueva versión (Borrador) de un procedimiento publicado',
+    description:
+      'Copia cabecera, flujo y recursos del procedimiento Aprobado/Renovado. ' +
+      'Elaborador con alcance o Super admin.',
+  })
+  @ApiParam({ name: 'id', description: 'ID del procedimiento publicado' })
+  @ApiResponse({ status: 201, description: 'Nueva versión creada.' })
+  @ApiResponse({
+    status: 409,
+    description: 'No está publicado o ya hay una versión en curso.',
+  })
+  crearNuevaVersion(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.crearNuevaVersion(
+      id,
       req.user?.userId ? Number(req.user.userId) : undefined,
     );
   }

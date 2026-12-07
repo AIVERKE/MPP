@@ -1,3 +1,4 @@
+import { ProcedimientoAccesoService } from '../procesos/acceso/procedimiento-acceso.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { RecursosService } from './recursos.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -50,6 +51,7 @@ describe('RecursosService', () => {
         { provide: getRepositoryToken(Operacion), useValue: mockRepository() },
         { provide: AuditoriaService, useValue: mockAuditoriaService() },
         { provide: DataSource, useValue: {} },
+        { provide: ProcedimientoAccesoService, useValue: {} },
       ],
     }).compile();
 

@@ -23,6 +23,7 @@ import { Requisitos } from '../recursos/entities/requisitos.entity';
 import { DocumentoReferencia } from '../recursos/entities/documento-referencia.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
 import { FlujoService } from './flujo.service';
+import { ProcedimientoAccesoService } from '../procesos/acceso/procedimiento-acceso.service';
 import { GuardarFilaMatrizDto } from './dto/fila-matriz.dto';
 import {
   ContextoCascada,
@@ -96,6 +97,7 @@ export class FlujoMatrizService {
     private readonly dataSource: DataSource,
     private readonly auditoriaService: AuditoriaService,
     private readonly flujoService: FlujoService,
+    private readonly acceso: ProcedimientoAccesoService,
   ) {}
 
   // --- Lectura ---
@@ -255,6 +257,9 @@ export class FlujoMatrizService {
 
     return this.dataSource.transaction(async (m) => {
       await this.assertProcedimiento(m, idProcedimiento);
+      await this.acceso.assertPuedeEditarContenido(idUsuario, idProcedimiento, {
+        m,
+      });
       const ids = dto.ids ?? {};
 
       // 1. Operación
@@ -476,6 +481,9 @@ export class FlujoMatrizService {
           `Operación con ID ${idOperacion} no encontrada en el procedimiento ${idProcedimiento}`,
         );
       }
+      await this.acceso.assertPuedeEditarContenido(idUsuario, idProcedimiento, {
+        m,
+      });
       await borrarOperaciones(this.ctx(m, idUsuario), [idOperacion]);
     });
   }

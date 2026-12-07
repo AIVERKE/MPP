@@ -1,3 +1,4 @@
+import { ProcedimientoAccesoService } from '../procesos/acceso/procedimiento-acceso.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CalidadService } from './calidad.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -29,6 +30,7 @@ describe('CalidadService', () => {
         { provide: getRepositoryToken(Indicador), useValue: mockRepository() },
         { provide: AuditoriaService, useValue: mockAuditoriaService() },
         { provide: DataSource, useValue: {} },
+        { provide: ProcedimientoAccesoService, useValue: {} },
       ],
     }).compile();
 

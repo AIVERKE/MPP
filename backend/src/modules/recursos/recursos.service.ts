@@ -35,13 +35,25 @@ import { Operacion } from '../flujo/entities/operacion.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
 import {
   DestinoAuditado,
+  VerificarEnTransaccion,
   eliminarAuditado,
   guardarAuditado,
 } from '../versiones/persistencia-auditada';
+import { ProcedimientoAccesoService } from '../procesos/acceso/procedimiento-acceso.service';
 import { aplicarCambios } from '../../common/aplicar-cambios.util';
 
 function cloneEntity<T>(entity: T): T {
   return JSON.parse(JSON.stringify(entity)) as T;
+}
+
+/** Ids que están en uno solo de los dos conjuntos (vínculos que cambian). */
+function diferenciaSimetrica(a: number[], b: number[]): number[] {
+  const sa = new Set(a.map(Number));
+  const sb = new Set(b.map(Number));
+  return [
+    ...[...sa].filter((x) => !sb.has(x)),
+    ...[...sb].filter((x) => !sa.has(x)),
+  ];
 }
 
 @Injectable()
@@ -73,6 +85,7 @@ export class RecursosService {
     @InjectRepository(Operacion)
     private readonly operacionRepository: Repository<Operacion>,
     private readonly auditoriaService: AuditoriaService,
+    private readonly acceso: ProcedimientoAccesoService,
     private readonly dataSource: DataSource,
   ) {
     this.destinos = {
@@ -122,11 +135,31 @@ export class RecursosService {
     return m ? m.getRepository<T>(fallback.target) : fallback;
   }
 
+  /**
+   * Comprobación de permisos (dentro de la transacción) sobre los
+   * procedimientos de las operaciones indicadas.
+   */
+  private sobreOperaciones(
+    idUsuario: number | undefined,
+    ...ids: Array<number | null | undefined>
+  ): VerificarEnTransaccion {
+    return (m) =>
+      this.acceso.assertPuedeEditarFlujo(idUsuario, 'operacion', ids, m);
+  }
+
+  private sobreProcedimientos(
+    idUsuario: number | undefined,
+    ids: number[],
+  ): VerificarEnTransaccion {
+    return (m) => this.acceso.assertPuedeEditarContenido(idUsuario, ids, { m });
+  }
+
   private async guardar<T extends ObjectLiteral>(
     destino: DestinoAuditado<T>,
     entidad: T,
     antes: object | null,
     idUsuario?: number,
+    verificar?: VerificarEnTransaccion,
   ): Promise<T> {
     try {
       return await guardarAuditado(
@@ -136,6 +169,7 @@ export class RecursosService {
         entidad,
         antes,
         idUsuario,
+        verificar,
       );
     } catch (error) {
       this.handleDatabaseError(error);
@@ -146,6 +180,7 @@ export class RecursosService {
     destino: DestinoAuditado<T>,
     entidad: T,
     idUsuario?: number,
+    verificar?: VerificarEnTransaccion,
   ): Promise<void> {
     return eliminarAuditado(
       this.dataSource,
@@ -153,6 +188,7 @@ export class RecursosService {
       destino,
       entidad,
       idUsuario,
+      verificar,
     );
   }
 
@@ -199,7 +235,13 @@ export class RecursosService {
   ): Promise<Requisitos> {
     await this.assertOperacionExiste(createDto.id_operacion);
     const requisito = this.requisitosRepository.create(createDto);
-    return this.guardar(this.destinos.requisitos, requisito, null, idUsuario);
+    return this.guardar(
+      this.destinos.requisitos,
+      requisito,
+      null,
+      idUsuario,
+      this.sobreOperaciones(idUsuario, createDto.id_operacion),
+    );
   }
 
   async findAllRequisitos(): Promise<Requisitos[]> {
@@ -230,12 +272,22 @@ export class RecursosService {
       requisito,
       preSnapshot,
       idUsuario,
+      this.sobreOperaciones(
+        idUsuario,
+        preSnapshot.id_operacion,
+        updateDto.id_operacion,
+      ),
     );
   }
 
   async removeRequisitos(id: number, idUsuario?: number): Promise<void> {
     const requisito = await this.findOneRequisitos(id);
-    await this.eliminar(this.destinos.requisitos, requisito, idUsuario);
+    await this.eliminar(
+      this.destinos.requisitos,
+      requisito,
+      idUsuario,
+      this.sobreOperaciones(idUsuario, requisito.id_operacion),
+    );
   }
 
   // --- Riesgo ---
@@ -246,7 +298,13 @@ export class RecursosService {
   ): Promise<Riesgo> {
     await this.assertOperacionExiste(createDto.id_operacion);
     const riesgo = this.riesgoRepository.create(createDto);
-    return this.guardar(this.destinos.riesgo, riesgo, null, idUsuario);
+    return this.guardar(
+      this.destinos.riesgo,
+      riesgo,
+      null,
+      idUsuario,
+      this.sobreOperaciones(idUsuario, createDto.id_operacion),
+    );
   }
 
   async findAllRiesgos(): Promise<Riesgo[]> {
@@ -272,12 +330,27 @@ export class RecursosService {
     const preSnapshot = cloneEntity(riesgo);
     await this.assertOperacionExiste(updateDto.id_operacion);
     aplicarCambios(riesgo, updateDto, { id_operacion: 'operacion' });
-    return this.guardar(this.destinos.riesgo, riesgo, preSnapshot, idUsuario);
+    return this.guardar(
+      this.destinos.riesgo,
+      riesgo,
+      preSnapshot,
+      idUsuario,
+      this.sobreOperaciones(
+        idUsuario,
+        preSnapshot.id_operacion,
+        updateDto.id_operacion,
+      ),
+    );
   }
 
   async removeRiesgo(id: number, idUsuario?: number): Promise<void> {
     const riesgo = await this.findOneRiesgo(id);
-    await this.eliminar(this.destinos.riesgo, riesgo, idUsuario);
+    await this.eliminar(
+      this.destinos.riesgo,
+      riesgo,
+      idUsuario,
+      this.sobreOperaciones(idUsuario, riesgo.id_operacion),
+    );
   }
 
   // --- Control ---
@@ -288,7 +361,13 @@ export class RecursosService {
   ): Promise<Control> {
     await this.assertOperacionExiste(createDto.id_operacion);
     const control = this.controlRepository.create(createDto);
-    return this.guardar(this.destinos.control, control, null, idUsuario);
+    return this.guardar(
+      this.destinos.control,
+      control,
+      null,
+      idUsuario,
+      this.sobreOperaciones(idUsuario, createDto.id_operacion),
+    );
   }
 
   async findAllControles(): Promise<Control[]> {
@@ -314,12 +393,27 @@ export class RecursosService {
     const preSnapshot = cloneEntity(control);
     await this.assertOperacionExiste(updateDto.id_operacion);
     aplicarCambios(control, updateDto, { id_operacion: 'operacion' });
-    return this.guardar(this.destinos.control, control, preSnapshot, idUsuario);
+    return this.guardar(
+      this.destinos.control,
+      control,
+      preSnapshot,
+      idUsuario,
+      this.sobreOperaciones(
+        idUsuario,
+        preSnapshot.id_operacion,
+        updateDto.id_operacion,
+      ),
+    );
   }
 
   async removeControl(id: number, idUsuario?: number): Promise<void> {
     const control = await this.findOneControl(id);
-    await this.eliminar(this.destinos.control, control, idUsuario);
+    await this.eliminar(
+      this.destinos.control,
+      control,
+      idUsuario,
+      this.sobreOperaciones(idUsuario, control.id_operacion),
+    );
   }
 
   // --- SistemaInformacion ---
@@ -333,7 +427,13 @@ export class RecursosService {
     sistema.procedimientos = await this.cargarProcedimientos(
       id_procedimientos ?? [],
     );
-    return this.guardar(this.destinos.sistema, sistema, null, idUsuario);
+    return this.guardar(
+      this.destinos.sistema,
+      sistema,
+      null,
+      idUsuario,
+      this.sobreProcedimientos(idUsuario, id_procedimientos ?? []),
+    );
   }
 
   async findAllSistemasInformacion(): Promise<SistemaInformacion[]> {
@@ -368,13 +468,28 @@ export class RecursosService {
     const sistema = await this.findOneSistemaInformacion(id);
     const preSnapshot = cloneEntity(sistema);
     const { id_procedimientos, ...data } = updateDto;
+    const previos = (sistema.procedimientos ?? []).map(
+      (p) => p.id_procedimiento,
+    );
 
     Object.assign(sistema, data);
     if (id_procedimientos) {
       sistema.procedimientos =
         await this.cargarProcedimientos(id_procedimientos);
     }
-    return this.guardar(this.destinos.sistema, sistema, preSnapshot, idUsuario);
+    return this.guardar(
+      this.destinos.sistema,
+      sistema,
+      preSnapshot,
+      idUsuario,
+      // Vincular o desvincular cambia el contenido de esos procedimientos.
+      this.sobreProcedimientos(
+        idUsuario,
+        id_procedimientos
+          ? diferenciaSimetrica(previos, id_procedimientos)
+          : [],
+      ),
+    );
   }
 
   async removeSistemaInformacion(
@@ -382,7 +497,15 @@ export class RecursosService {
     idUsuario?: number,
   ): Promise<void> {
     const sistema = await this.findOneSistemaInformacion(id);
-    await this.eliminar(this.destinos.sistema, sistema, idUsuario);
+    await this.eliminar(
+      this.destinos.sistema,
+      sistema,
+      idUsuario,
+      this.sobreProcedimientos(
+        idUsuario,
+        (sistema.procedimientos ?? []).map((p) => p.id_procedimiento),
+      ),
+    );
   }
 
   // --- Equipo ---
@@ -396,7 +519,13 @@ export class RecursosService {
     equipo.procedimientos = await this.cargarProcedimientos(
       id_procedimientos ?? [],
     );
-    return this.guardar(this.destinos.equipo, equipo, null, idUsuario);
+    return this.guardar(
+      this.destinos.equipo,
+      equipo,
+      null,
+      idUsuario,
+      this.sobreProcedimientos(idUsuario, id_procedimientos ?? []),
+    );
   }
 
   async findAllEquipos(): Promise<Equipo[]> {
@@ -421,18 +550,40 @@ export class RecursosService {
     const equipo = await this.findOneEquipo(id);
     const preSnapshot = cloneEntity(equipo);
     const { id_procedimientos, ...data } = updateDto;
+    const previos = (equipo.procedimientos ?? []).map(
+      (p) => p.id_procedimiento,
+    );
 
     Object.assign(equipo, data);
     if (id_procedimientos) {
       equipo.procedimientos =
         await this.cargarProcedimientos(id_procedimientos);
     }
-    return this.guardar(this.destinos.equipo, equipo, preSnapshot, idUsuario);
+    return this.guardar(
+      this.destinos.equipo,
+      equipo,
+      preSnapshot,
+      idUsuario,
+      this.sobreProcedimientos(
+        idUsuario,
+        id_procedimientos
+          ? diferenciaSimetrica(previos, id_procedimientos)
+          : [],
+      ),
+    );
   }
 
   async removeEquipo(id: number, idUsuario?: number): Promise<void> {
     const equipo = await this.findOneEquipo(id);
-    await this.eliminar(this.destinos.equipo, equipo, idUsuario);
+    await this.eliminar(
+      this.destinos.equipo,
+      equipo,
+      idUsuario,
+      this.sobreProcedimientos(
+        idUsuario,
+        (equipo.procedimientos ?? []).map((p) => p.id_procedimiento),
+      ),
+    );
   }
 
   // --- DocumentoReferencia ---
@@ -444,7 +595,13 @@ export class RecursosService {
     const { id_operaciones, ...data } = createDto;
     const documento = this.documentoReferenciaRepository.create(data);
     documento.operaciones = await this.cargarOperaciones(id_operaciones ?? []);
-    return this.guardar(this.destinos.documento, documento, null, idUsuario);
+    return this.guardar(
+      this.destinos.documento,
+      documento,
+      null,
+      idUsuario,
+      this.sobreOperaciones(idUsuario, ...(id_operaciones ?? [])),
+    );
   }
 
   async findAllDocumentosReferencia(): Promise<DocumentoReferencia[]> {
@@ -479,16 +636,20 @@ export class RecursosService {
     const documento = await this.findOneDocumentoReferencia(id);
     const preSnapshot = cloneEntity(documento);
     const { id_operaciones, ...data } = updateDto;
+    const previas = (documento.operaciones ?? []).map((o) => o.id_operaciones);
 
     Object.assign(documento, data);
     if (id_operaciones) {
       documento.operaciones = await this.cargarOperaciones(id_operaciones);
     }
+    // El documento es contenido de sus operaciones: hace falta poder editar
+    // los procedimientos de las que tenía y de las que tendrá.
     return this.guardar(
       this.destinos.documento,
       documento,
       preSnapshot,
       idUsuario,
+      this.sobreOperaciones(idUsuario, ...previas, ...(id_operaciones ?? [])),
     );
   }
 
@@ -497,7 +658,15 @@ export class RecursosService {
     idUsuario?: number,
   ): Promise<void> {
     const documento = await this.findOneDocumentoReferencia(id);
-    await this.eliminar(this.destinos.documento, documento, idUsuario);
+    await this.eliminar(
+      this.destinos.documento,
+      documento,
+      idUsuario,
+      this.sobreOperaciones(
+        idUsuario,
+        ...(documento.operaciones ?? []).map((o) => o.id_operaciones),
+      ),
+    );
   }
 
   private handleDatabaseError(error: unknown): never {

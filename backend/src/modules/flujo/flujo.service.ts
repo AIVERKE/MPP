@@ -33,6 +33,10 @@ import { AuditoriaService } from '../versiones/auditoria.service';
 import { SeguridadService } from '../seguridad/seguridad.service';
 import { esEstadoPublicado } from '../seguridad/roles.constants';
 import { esFormaSoportada } from './figuras.constants';
+import {
+  ElementoFlujo,
+  ProcedimientoAccesoService,
+} from '../procesos/acceso/procedimiento-acceso.service';
 import { aplicarCambios } from '../../common/aplicar-cambios.util';
 import {
   ContextoCascada,
@@ -68,8 +72,22 @@ export class FlujoService {
     private readonly cargoRepository: Repository<Cargo>,
     private readonly auditoriaService: AuditoriaService,
     private readonly seguridadService: SeguridadService,
+    private readonly acceso: ProcedimientoAccesoService,
     private readonly dataSource: DataSource,
   ) {}
+
+  /**
+   * El procedimiento dueño del elemento debe estar en Borrador y el usuario
+   * poder editarlo. Se llama dentro de la transacción (bloquea la fila).
+   */
+  private assertEditable(
+    m: EntityManager,
+    idUsuario: number | undefined,
+    tipo: ElementoFlujo,
+    ...ids: Array<number | null | undefined>
+  ): Promise<void> {
+    return this.acceso.assertPuedeEditarFlujo(idUsuario, tipo, ids, m);
+  }
 
   /** Repositorio de la transacción si la hay; si no, el inyectado. */
   private repo<T extends object>(
@@ -333,6 +351,12 @@ export class FlujoService {
   ): Promise<Actividad> {
     await this.assertOperacionExiste(createDto.id_operaciones);
     return this.dataSource.transaction(async (m) => {
+      await this.assertEditable(
+        m,
+        idUsuario,
+        'operacion',
+        createDto.id_operaciones,
+      );
       const repo = this.repo(this.actividadRepository, m);
       const saved = await repo.save(repo.create(createDto));
       const postSnapshot = await this.findOneActividad(saved.id_actividad, m);
@@ -382,6 +406,13 @@ export class FlujoService {
     // `tareas` es OneToMany: no se modifica desde aquí.
     delete (registro as Partial<Actividad>).tareas;
     return this.dataSource.transaction(async (m) => {
+      await this.assertEditable(
+        m,
+        idUsuario,
+        'operacion',
+        preSnapshot.id_operaciones,
+        updateDto.id_operaciones,
+      );
       await this.repo(this.actividadRepository, m).save(registro);
       const postSnapshot = await this.findOneActividad(id, m);
       await this.auditoriaService.registrarCambio(
@@ -400,9 +431,10 @@ export class FlujoService {
 
   async removeActividad(id: number, idUsuario?: number): Promise<void> {
     await this.findOneActividad(id);
-    await this.dataSource.transaction((m) =>
-      borrarActividades(this.ctx(m, idUsuario), [id]),
-    );
+    await this.dataSource.transaction(async (m) => {
+      await this.assertEditable(m, idUsuario, 'actividad', id);
+      await borrarActividades(this.ctx(m, idUsuario), [id]);
+    });
   }
 
   // --- Operaciones ---
@@ -426,6 +458,11 @@ export class FlujoService {
   ): Promise<Operacion> {
     await this.assertProcedimientoExiste(createDto.id_procedimiento);
     return this.dataSource.transaction(async (m) => {
+      await this.acceso.assertPuedeEditarContenido(
+        idUsuario,
+        createDto.id_procedimiento,
+        { m },
+      );
       const repo = this.repo(this.operacionRepository, m);
       const saved = await repo.save(repo.create(createDto));
       const postSnapshot = await this.findOneOperacion(saved.id_operaciones, m);
@@ -515,6 +552,13 @@ export class FlujoService {
     delete (registro as Partial<Operacion>).operacionCargos;
     delete (registro as Partial<Operacion>).actividades;
     return this.dataSource.transaction(async (m) => {
+      await this.acceso.assertPuedeEditarContenido(
+        idUsuario,
+        [preSnapshot.id_procedimiento, updateDto.id_procedimiento].filter(
+          (x): x is number => x != null,
+        ),
+        { m },
+      );
       await this.repo(this.operacionRepository, m).save(registro);
       const postSnapshot = await this.findOneOperacion(id, m);
       await this.auditoriaService.registrarCambio(
@@ -533,9 +577,10 @@ export class FlujoService {
 
   async removeOperacion(id: number, idUsuario?: number): Promise<void> {
     await this.findOneOperacion(id);
-    await this.dataSource.transaction((m) =>
-      borrarOperaciones(this.ctx(m, idUsuario), [id]),
-    );
+    await this.dataSource.transaction(async (m) => {
+      await this.assertEditable(m, idUsuario, 'operacion', id);
+      await borrarOperaciones(this.ctx(m, idUsuario), [id]);
+    });
   }
 
   // --- OperacionCargo ---
@@ -573,6 +618,12 @@ export class FlujoService {
     await this.validarCargoEnUnidad(createDto.id_cargo, createDto.id_unidad);
 
     return this.dataSource.transaction(async (m) => {
+      await this.assertEditable(
+        m,
+        idUsuario,
+        'operacion',
+        createDto.id_operacion,
+      );
       const repo = this.repo(this.operacionCargoRepository, m);
       const saved = await repo.save(repo.create(createDto));
       const postSnapshot = await this.findOneOperacionCargo(saved.id, m);
@@ -640,6 +691,13 @@ export class FlujoService {
       id_unidad: 'unidad',
     });
     return this.dataSource.transaction(async (m) => {
+      await this.assertEditable(
+        m,
+        idUsuario,
+        'operacion',
+        preSnapshot.id_operacion,
+        updateDto.id_operacion,
+      );
       await this.repo(this.operacionCargoRepository, m).save(registro);
       const postSnapshot = await this.findOneOperacionCargo(id, m);
       await this.auditoriaService.registrarCambio(
@@ -660,6 +718,12 @@ export class FlujoService {
     const registro = await this.findOneOperacionCargo(id);
     const preSnapshot = cloneEntity(registro);
     await this.dataSource.transaction(async (m) => {
+      await this.assertEditable(
+        m,
+        idUsuario,
+        'operacion',
+        registro.id_operacion,
+      );
       await this.repo(this.operacionCargoRepository, m).softRemove(registro);
       await this.auditoriaService.registrarCambio(
         'OperacionCargo',
@@ -704,6 +768,12 @@ export class FlujoService {
     await this.assertAccionExiste(createDto.id_accion);
 
     return this.dataSource.transaction(async (m) => {
+      await this.assertEditable(
+        m,
+        idUsuario,
+        'actividad',
+        createDto.id_actividad,
+      );
       const repo = this.repo(this.tareaRepository, m);
       const saved = await repo.save(repo.create(createDto));
       const postSnapshot = await this.findOneTarea(saved.id_tarea, m);
@@ -757,6 +827,13 @@ export class FlujoService {
       id_accion: 'accion',
     });
     return this.dataSource.transaction(async (m) => {
+      await this.assertEditable(
+        m,
+        idUsuario,
+        'actividad',
+        preSnapshot.id_actividad,
+        updateDto.id_actividad,
+      );
       await this.repo(this.tareaRepository, m).save(registro);
       const postSnapshot = await this.findOneTarea(id, m);
       await this.auditoriaService.registrarCambio(
@@ -775,9 +852,10 @@ export class FlujoService {
 
   async removeTarea(id: number, idUsuario?: number): Promise<void> {
     await this.findOneTarea(id);
-    await this.dataSource.transaction((m) =>
-      borrarTareas(this.ctx(m, idUsuario), [id]),
-    );
+    await this.dataSource.transaction(async (m) => {
+      await this.assertEditable(m, idUsuario, 'tarea', id);
+      await borrarTareas(this.ctx(m, idUsuario), [id]);
+    });
   }
 
   // --- Condiciones de Tarea ---
@@ -844,6 +922,7 @@ export class FlujoService {
     );
 
     return this.dataSource.transaction(async (m) => {
+      await this.assertEditable(m, idUsuario, 'tarea', createDto.id_tarea);
       const repo = this.repo(this.condicionTareaRepository, m);
       const saved = await repo.save(repo.create(createDto));
       const postSnapshot = await this.findOneCondicion(saved.id_condicion, m);
@@ -917,6 +996,13 @@ export class FlujoService {
       id_tarea_siguiente_else: 'tareaSiguienteElse',
     });
     return this.dataSource.transaction(async (m) => {
+      await this.assertEditable(
+        m,
+        idUsuario,
+        'tarea',
+        preSnapshot.id_tarea,
+        updateDto.id_tarea,
+      );
       await this.repo(this.condicionTareaRepository, m).save(registro);
       const postSnapshot = await this.findOneCondicion(id, m);
       await this.auditoriaService.registrarCambio(
@@ -937,6 +1023,7 @@ export class FlujoService {
     const registro = await this.findOneCondicion(id);
     const preSnapshot = cloneEntity(registro);
     await this.dataSource.transaction(async (m) => {
+      await this.assertEditable(m, idUsuario, 'tarea', registro.id_tarea);
       await this.repo(this.condicionTareaRepository, m).softRemove(registro);
       await this.auditoriaService.registrarCambio(
         'CondicionTarea',

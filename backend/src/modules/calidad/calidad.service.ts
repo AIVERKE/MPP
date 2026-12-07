@@ -16,9 +16,11 @@ import { Procedimiento } from '../procesos/entities/procedimiento.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
 import {
   DestinoAuditado,
+  VerificarEnTransaccion,
   eliminarAuditado,
   guardarAuditado,
 } from '../versiones/persistencia-auditada';
+import { ProcedimientoAccesoService } from '../procesos/acceso/procedimiento-acceso.service';
 
 function cloneEntity<T>(entity: T): T {
   return JSON.parse(JSON.stringify(entity)) as T;
@@ -27,6 +29,20 @@ function cloneEntity<T>(entity: T): T {
 /** Referencias a procedimientos por id (la FK valida que existan). */
 function refsProcedimientos(ids: number[]): Procedimiento[] {
   return ids.map((id) => ({ id_procedimiento: id }) as Procedimiento);
+}
+
+function idsProcedimientos(entidad: { procedimientos?: Procedimiento[] }) {
+  return (entidad.procedimientos ?? []).map((p) => p.id_procedimiento);
+}
+
+/** Ids que están en uno solo de los dos conjuntos (vínculos que cambian). */
+function diferenciaSimetrica(a: number[], b: number[]): number[] {
+  const sa = new Set(a.map(Number));
+  const sb = new Set(b.map(Number));
+  return [
+    ...[...sa].filter((x) => !sb.has(x)),
+    ...[...sb].filter((x) => !sa.has(x)),
+  ];
 }
 
 @Injectable()
@@ -40,6 +56,7 @@ export class CalidadService {
     @InjectRepository(Indicador)
     private readonly indicadorRepository: Repository<Indicador>,
     private readonly auditoriaService: AuditoriaService,
+    private readonly acceso: ProcedimientoAccesoService,
     private readonly dataSource: DataSource,
   ) {
     this.destinoNormativa = {
@@ -73,11 +90,33 @@ export class CalidadService {
     );
   }
 
+  /**
+   * Normativas e indicadores son catálogos compartidos: editar sus campos no
+   * exige permisos sobre los procedimientos, pero vincular o desvincular uno
+   * cambia el contenido de ese procedimiento (Borrador + Elaborador con alcance).
+   */
+  private sobreProcedimientos(
+    idUsuario: number | undefined,
+    ids: number[],
+  ): VerificarEnTransaccion {
+    return async (m) => {
+      try {
+        await this.acceso.assertPuedeEditarContenido(idUsuario, ids, { m });
+      } catch (error) {
+        if (error instanceof NotFoundException) {
+          throw new BadRequestException(error.message);
+        }
+        throw error;
+      }
+    };
+  }
+
   private async guardar<T extends ObjectLiteral>(
     destino: DestinoAuditado<T>,
     entidad: T,
     antes: object | null,
     idUsuario?: number,
+    verificar?: VerificarEnTransaccion,
   ): Promise<T> {
     try {
       return await guardarAuditado(
@@ -87,6 +126,7 @@ export class CalidadService {
         entidad,
         antes,
         idUsuario,
+        verificar,
       );
     } catch (error) {
       this.handleDatabaseError(error);
@@ -97,6 +137,7 @@ export class CalidadService {
     destino: DestinoAuditado<T>,
     entidad: T,
     idUsuario?: number,
+    verificar?: VerificarEnTransaccion,
   ): Promise<void> {
     try {
       await eliminarAuditado(
@@ -105,6 +146,7 @@ export class CalidadService {
         destino,
         entidad,
         idUsuario,
+        verificar,
       );
     } catch (error) {
       this.handleDatabaseError(error);
@@ -121,7 +163,13 @@ export class CalidadService {
     if (id_procedimientos?.length) {
       nuevaNormativa.procedimientos = refsProcedimientos(id_procedimientos);
     }
-    return this.guardar(this.destinoNormativa, nuevaNormativa, null, idUsuario);
+    return this.guardar(
+      this.destinoNormativa,
+      nuevaNormativa,
+      null,
+      idUsuario,
+      this.sobreProcedimientos(idUsuario, id_procedimientos ?? []),
+    );
   }
 
   findAllNormativas() {
@@ -150,6 +198,7 @@ export class CalidadService {
     const normativa = await this.findOneNormativa(id);
     const preSnapshot = cloneEntity(normativa);
     const { id_procedimientos, ...rest } = updateDto;
+    const previos = idsProcedimientos(normativa);
 
     Object.assign(normativa, rest);
     if (id_procedimientos !== undefined) {
@@ -160,12 +209,23 @@ export class CalidadService {
       normativa,
       preSnapshot,
       idUsuario,
+      this.sobreProcedimientos(
+        idUsuario,
+        id_procedimientos !== undefined
+          ? diferenciaSimetrica(previos, id_procedimientos)
+          : [],
+      ),
     );
   }
 
   async removeNormativa(id: number, idUsuario?: number) {
     const normativa = await this.findOneNormativa(id);
-    await this.eliminar(this.destinoNormativa, normativa, idUsuario);
+    await this.eliminar(
+      this.destinoNormativa,
+      normativa,
+      idUsuario,
+      this.sobreProcedimientos(idUsuario, idsProcedimientos(normativa)),
+    );
   }
 
   // ============================
@@ -178,7 +238,13 @@ export class CalidadService {
     if (id_procedimientos?.length) {
       nuevoIndicador.procedimientos = refsProcedimientos(id_procedimientos);
     }
-    return this.guardar(this.destinoIndicador, nuevoIndicador, null, idUsuario);
+    return this.guardar(
+      this.destinoIndicador,
+      nuevoIndicador,
+      null,
+      idUsuario,
+      this.sobreProcedimientos(idUsuario, id_procedimientos ?? []),
+    );
   }
 
   findAllIndicadores() {
@@ -207,6 +273,7 @@ export class CalidadService {
     const indicador = await this.findOneIndicador(id);
     const preSnapshot = cloneEntity(indicador);
     const { id_procedimientos, ...rest } = updateDto;
+    const previos = idsProcedimientos(indicador);
 
     Object.assign(indicador, rest);
     if (id_procedimientos !== undefined) {
@@ -217,11 +284,22 @@ export class CalidadService {
       indicador,
       preSnapshot,
       idUsuario,
+      this.sobreProcedimientos(
+        idUsuario,
+        id_procedimientos !== undefined
+          ? diferenciaSimetrica(previos, id_procedimientos)
+          : [],
+      ),
     );
   }
 
   async removeIndicador(id: number, idUsuario?: number) {
     const indicador = await this.findOneIndicador(id);
-    await this.eliminar(this.destinoIndicador, indicador, idUsuario);
+    await this.eliminar(
+      this.destinoIndicador,
+      indicador,
+      idUsuario,
+      this.sobreProcedimientos(idUsuario, idsProcedimientos(indicador)),
+    );
   }
 }

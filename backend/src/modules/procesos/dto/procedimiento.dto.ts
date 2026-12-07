@@ -113,23 +113,47 @@ export class CreateProcedimientoDto {
   @Type(() => Number)
   id_instalaciones?: number[];
 
-  @ApiProperty({
-    description: 'Estado de la versión del procedimiento',
-    example: 'Borrador',
-    enum: ['Borrador', 'En revisión', 'Aprobado', 'Renovado'],
-    required: false,
-  })
-  @IsOptional()
-  @IsIn(ESTADOS_VERSION)
-  estado_version?: 'Borrador' | 'En revisión' | 'Aprobado' | 'Renovado';
+  // estado_version no se acepta al crear: todo procedimiento nace en Borrador.
 }
 
 export class UpdateProcedimientoDto extends PartialType(
   CreateProcedimientoDto,
 ) {
   @ApiProperty({
+    description:
+      'Compatibilidad: si cambia, se trata como PATCH /procedimientos/:id/estado ' +
+      'y no puede combinarse con cambios de contenido.',
+    enum: ESTADOS_VERSION,
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(ESTADOS_VERSION)
+  estado_version?: (typeof ESTADOS_VERSION)[number];
+
+  @ApiProperty({
     description: 'Motivo opcional del cambio de estado de versión',
     example: 'Aprobado tras revisión de calidad',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  motivo_cambio?: string;
+}
+
+export class CambiarEstadoProcedimientoDto {
+  @ApiProperty({
+    description:
+      'Estado destino. Borrador→En revisión (Elaborador), En revisión→Borrador ' +
+      '(Validador de Planificación o Técnico), En revisión→Aprobado (Validador ' +
+      'Técnico, distinto del elaborador). Super admin: cualquiera.',
+    enum: ESTADOS_VERSION,
+    example: 'En revisión',
+  })
+  @IsIn(ESTADOS_VERSION)
+  estado_version!: (typeof ESTADOS_VERSION)[number];
+
+  @ApiProperty({
+    description: 'Motivo del cambio (observaciones al devolver a Borrador)',
     required: false,
   })
   @IsOptional()

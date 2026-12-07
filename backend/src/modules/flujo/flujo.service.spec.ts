@@ -18,6 +18,7 @@ import { Procedimiento } from '../procesos/entities/procedimiento.entity';
 import { Cargo } from '../estructura-organizacional/entities/cargo.entity';
 import { AuditoriaService } from '../versiones/auditoria.service';
 import { SeguridadService } from '../seguridad/seguridad.service';
+import { ProcedimientoAccesoService } from '../procesos/acceso/procedimiento-acceso.service';
 
 const mockRepository = (target: unknown) => ({
   target,
@@ -50,6 +51,10 @@ describe('FlujoService', () => {
   let condicionRepo: RepoMock;
   let cargoRepo: RepoMock;
   let auditoria: ReturnType<typeof mockAuditoriaService>;
+  let acceso: {
+    assertPuedeEditarFlujo: jest.Mock;
+    assertPuedeEditarContenido: jest.Mock;
+  };
   /** Manager de la transacción: devuelve el mismo mock de cada repositorio. */
   let manager: { getRepository: jest.Mock };
 
@@ -74,6 +79,10 @@ describe('FlujoService', () => {
     condicionRepo = repoDe.get(CondicionTarea)!;
     cargoRepo = repoDe.get(Cargo)!;
     auditoria = mockAuditoriaService();
+    acceso = {
+      assertPuedeEditarFlujo: jest.fn().mockResolvedValue(undefined),
+      assertPuedeEditarContenido: jest.fn().mockResolvedValue(undefined),
+    };
     manager = { getRepository: jest.fn((target) => repoDe.get(target)) };
     const dataSource = {
       transaction: jest.fn((cb: (m: unknown) => unknown) => cb(manager)),
@@ -89,6 +98,7 @@ describe('FlujoService', () => {
         { provide: AuditoriaService, useValue: auditoria },
         { provide: SeguridadService, useValue: mockSeguridadService() },
         { provide: DataSource, useValue: dataSource },
+        { provide: ProcedimientoAccesoService, useValue: acceso },
       ],
     }).compile();
 
@@ -257,6 +267,54 @@ describe('FlujoService', () => {
 
       const args = auditoria.registrarCambio.mock.calls[0] as unknown[];
       expect(args[args.length - 1]).toBe(manager);
+    });
+  });
+
+  describe('permisos sobre el procedimiento (Fase 3)', () => {
+    it('comprueba la actividad actual y la nueva dentro de la transacción', async () => {
+      tareaRepo.findOne.mockResolvedValue({ id_tarea: 1, id_actividad: 10 });
+      operacionRepo.findOne.mockResolvedValue({ id_operaciones: 1 });
+      const actividadRepo = manager.getRepository(Actividad) as RepoMock;
+      actividadRepo.findOne.mockResolvedValue({ id_actividad: 11 });
+
+      await service.updateTarea(1, { id_actividad: 11 }, 7);
+
+      expect(acceso.assertPuedeEditarFlujo).toHaveBeenCalledWith(
+        7,
+        'actividad',
+        [10, 11],
+        manager,
+      );
+    });
+
+    it('no guarda nada si el procedimiento no se puede editar', async () => {
+      tareaRepo.findOne.mockResolvedValue({ id_tarea: 1, id_actividad: 10 });
+      accionRepo.findOne.mockResolvedValue({ id_accion: 2 });
+      acceso.assertPuedeEditarFlujo.mockRejectedValue(
+        new ConflictException('El procedimiento está "Aprobado"'),
+      );
+
+      await expect(
+        service.updateTarea(1, { id_accion: 2 }, 7),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(tareaRepo.save).not.toHaveBeenCalled();
+      expect(auditoria.registrarCambio).not.toHaveBeenCalled();
+    });
+
+    it('crear una operación comprueba su procedimiento', async () => {
+      const procRepo = manager.getRepository(Procedimiento) as RepoMock;
+      procRepo.findOne.mockResolvedValue({ id_procedimiento: 3 });
+      operacionRepo.save.mockResolvedValue({ id_operaciones: 50 });
+      operacionRepo.findOne.mockResolvedValue({ id_operaciones: 50 });
+
+      await service.createOperacion(
+        { id_procedimiento: 3, orden: 1 } as never,
+        7,
+      );
+
+      expect(acceso.assertPuedeEditarContenido).toHaveBeenCalledWith(7, 3, {
+        m: manager,
+      });
     });
   });
 
