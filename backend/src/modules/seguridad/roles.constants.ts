@@ -55,11 +55,7 @@ export const ROLES_ALCANCE_OBLIGATORIO: ReadonlyArray<RolMppNombre> = [
   ROLES_MPP.VALIDADOR_TECNICO,
 ];
 
-export const TIPOS_PROCESO = [
-  'Sustantivo',
-  'Apoyo',
-  'Estratégico',
-] as const;
+export const TIPOS_PROCESO = ['Sustantivo', 'Apoyo', 'Estratégico'] as const;
 
 export type TipoProceso = (typeof TIPOS_PROCESO)[number];
 
@@ -69,7 +65,7 @@ export const ESTADOS_PUBLICADOS: ReadonlyArray<string> = [
 ];
 
 export function esEstadoPublicado(estado?: string | null): boolean {
-  return !!estado && (ESTADOS_PUBLICADOS as readonly string[]).includes(estado);
+  return !!estado && ESTADOS_PUBLICADOS.includes(estado);
 }
 /** Nombre legacy del Super admin en seeds anteriores. */
 export const ROL_ADMIN_LEGACY = 'Administrador';

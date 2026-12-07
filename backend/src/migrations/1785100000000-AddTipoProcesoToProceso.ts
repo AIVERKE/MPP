@@ -1,8 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddTipoProcesoToProceso1785100000000
-  implements MigrationInterface
-{
+export class AddTipoProcesoToProceso1785100000000 implements MigrationInterface {
   name = 'AddTipoProcesoToProceso1785100000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

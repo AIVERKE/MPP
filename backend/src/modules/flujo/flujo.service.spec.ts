@@ -7,6 +7,7 @@ import {
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { FlujoService } from './flujo.service';
+import { CreateFiguraDto } from './dto/figura.dto';
 import { Operacion } from './entities/operacion.entity';
 import { Actividad } from './entities/actividad.entity';
 import { Accion } from './entities/accion.entity';
@@ -138,7 +139,7 @@ describe('FlujoService', () => {
       await expect(
         service.createFigura({
           nombre: 'Inventada',
-          codigo: 'estrella' as any,
+          codigo: 'estrella' as CreateFiguraDto['codigo'],
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(figuraRepo.save).not.toHaveBeenCalled();

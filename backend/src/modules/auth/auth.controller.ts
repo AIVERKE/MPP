@@ -8,7 +8,7 @@ import {
 } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
-import { AuthService } from './auth.service';
+import { AuthService, type UsuarioAutenticado } from './auth.service';
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import { LoginDto } from './dto/login.dto';
 import { LoginResponseDto } from './dto/login-response.dto';
@@ -28,8 +28,9 @@ export class AuthController {
   @ApiResponse({ status: 200, description: 'Success', type: LoginResponseDto })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 429, description: 'Demasiados intentos' })
-  login(@Req() req: Request, @Body() loginDto: LoginDto) {
-    return this.authService.login(req.user as any);
+  login(@Req() req: Request, @Body() _loginDto: LoginDto) {
+    // LocalAuthGuard ya validó las credenciales y dejó el usuario en req.user.
+    return this.authService.login(req.user as UsuarioAutenticado);
   }
 
   @ApiBearerAuth()

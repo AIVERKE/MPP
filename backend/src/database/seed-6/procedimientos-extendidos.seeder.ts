@@ -1,5 +1,6 @@
 import { EntityManager } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { BCRYPT_ROUNDS } from '../../modules/seguridad/password.constants';
 import { ProcedimientoDemo } from '../seed-4/procedimientos-demo.data';
 import {
   ContextoHistorial,
@@ -24,7 +25,12 @@ import {
 const PASSWORD_DEMO = 'Demo123!';
 
 const USUARIOS_DEMO = [
-  { clave: 'elaborador', username: 'elaborador.demo', rol: ROLES_MPP.ELABORADOR, alcance: true },
+  {
+    clave: 'elaborador',
+    username: 'elaborador.demo',
+    rol: ROLES_MPP.ELABORADOR,
+    alcance: true,
+  },
   {
     clave: 'validadorPlanificacion',
     username: 'validador.planificacion.demo',
@@ -37,7 +43,12 @@ const USUARIOS_DEMO = [
     rol: ROLES_MPP.VALIDADOR_TECNICO,
     alcance: true,
   },
-  { clave: 'consultor', username: 'consultor.demo', rol: ROLES_MPP.CONSULTOR, alcance: false },
+  {
+    clave: 'consultor',
+    username: 'consultor.demo',
+    rol: ROLES_MPP.CONSULTOR,
+    alcance: false,
+  },
 ] as const;
 
 /**
@@ -75,7 +86,7 @@ export default class ProcedimientosExtendidosSeeder extends ProcedimientosDemoSe
       roles.set(rol.nombre, rol);
     }
 
-    const hash = await bcrypt.hash(PASSWORD_DEMO, 10);
+    const hash = await bcrypt.hash(PASSWORD_DEMO, BCRYPT_ROUNDS);
     for (const demo of USUARIOS_DEMO) {
       let usuario = await userRepo.findOne({
         where: { username: demo.username },
@@ -116,9 +127,10 @@ export default class ProcedimientosExtendidosSeeder extends ProcedimientosDemoSe
     for (const demo of USUARIOS_DEMO) {
       const idUsuario = this.idsUsuariosDemo.get(demo.clave);
       if (!idUsuario) continue;
-      await manager.query('DELETE FROM usuario_rol_unidad WHERE id_usuario = $1', [
-        idUsuario,
-      ]);
+      await manager.query(
+        'DELETE FROM usuario_rol_unidad WHERE id_usuario = $1',
+        [idUsuario],
+      );
       if (!demo.alcance) continue;
       const [rol] = await manager.query<Array<{ id_rol: number }>>(
         'SELECT id_rol FROM "Rol" WHERE nombre = $1',
@@ -162,7 +174,8 @@ export default class ProcedimientosExtendidosSeeder extends ProcedimientosDemoSe
     let base: { codigo: string; version: string } | undefined;
     if (esCopiaDeVersion(demo)) {
       const original = lista.find((d) => d.codigo === codigoBase(demo.codigo));
-      if (original) base = { codigo: original.codigo, version: original.version };
+      if (original)
+        base = { codigo: original.codigo, version: original.version };
     }
 
     await registrarHistorialCompleto(manager, ctx, { base, lanesProceso });

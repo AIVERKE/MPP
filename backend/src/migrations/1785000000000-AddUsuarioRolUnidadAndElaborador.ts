@@ -1,8 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddUsuarioRolUnidadAndElaborador1785000000000
-  implements MigrationInterface
-{
+export class AddUsuarioRolUnidadAndElaborador1785000000000 implements MigrationInterface {
   name = 'AddUsuarioRolUnidadAndElaborador1785000000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

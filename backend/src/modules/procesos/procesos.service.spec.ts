@@ -313,4 +313,67 @@ describe('ProcesosService', () => {
       expect(auditoria.registrarCambio).not.toHaveBeenCalled();
     });
   });
+  describe('findAllProcedimientos', () => {
+    let qb: Record<string, jest.Mock>;
+
+    beforeEach(() => {
+      qb = {};
+      for (const m of [
+        'leftJoinAndSelect',
+        'orderBy',
+        'andWhere',
+        'skip',
+        'take',
+      ]) {
+        qb[m] = jest.fn().mockReturnValue(qb);
+      }
+      qb.getMany = jest.fn().mockResolvedValue([procedimientoBase]);
+      qb.getManyAndCount = jest
+        .fn()
+        .mockResolvedValue([[procedimientoBase], 31]);
+      (
+        procedimientoRepository as unknown as { createQueryBuilder: jest.Mock }
+      ).createQueryBuilder = jest.fn().mockReturnValue(qb);
+    });
+
+    it('sin page ni limit devuelve el array completo', async () => {
+      const result = await service.findAllProcedimientos(undefined, {});
+      expect(result).toEqual([procedimientoBase]);
+      expect(qb.take).not.toHaveBeenCalled();
+    });
+
+    it('con page y limit devuelve una página', async () => {
+      const result = await service.findAllProcedimientos(undefined, {
+        page: 2,
+        limit: 10,
+      });
+      expect(result).toEqual({
+        data: [procedimientoBase],
+        total: 31,
+        page: 2,
+        limit: 10,
+      });
+      expect(qb.skip).toHaveBeenCalledWith(10);
+      expect(qb.take).toHaveBeenCalledWith(10);
+    });
+
+    it('limita el tamaño de página a 100', async () => {
+      await service.findAllProcedimientos(undefined, { limit: 5000 });
+      expect(qb.take).toHaveBeenCalledWith(100);
+    });
+
+    it('filtra en SQL y escapa los comodines de la búsqueda', async () => {
+      await service.findAllProcedimientos(undefined, {
+        q: '50%_a',
+        tipo_proceso: 'Apoyo',
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('ILIKE :q'),
+        { q: '%50\\%\\_a%' },
+      );
+      expect(qb.andWhere).toHaveBeenCalledWith('proceso.tipo_proceso = :tipo', {
+        tipo: 'Apoyo',
+      });
+    });
+  });
 });

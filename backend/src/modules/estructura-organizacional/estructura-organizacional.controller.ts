@@ -8,9 +8,14 @@ import {
   Delete,
   ParseIntPipe,
   UseGuards,
+  Req,
 } from '@nestjs/common';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import {
+  type RequestConUsuario,
+  usuarioIdDe,
+} from '../auth/interfaces/request-con-usuario';
 import { ROLES_MPP } from '../seguridad/roles.constants';
 import { EstructuraOrganizacionalService } from './estructura-organizacional.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
@@ -46,8 +51,11 @@ export class EstructuraOrganizacionalController {
       'No es posible crear el cargo. Los IDs de cargo son asignados por el sistema MOF externo. ' +
       'Utilizá POST /mof/cargos/sync para importar cargos.',
   })
-  createCargo(@Body() createCargoDto: CreateCargoDto) {
-    return this.service.createCargo(createCargoDto);
+  createCargo(
+    @Body() createCargoDto: CreateCargoDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createCargo(createCargoDto, usuarioIdDe(req));
   }
 
   @Get('cargos')
@@ -79,8 +87,9 @@ export class EstructuraOrganizacionalController {
   updateCargo(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateCargoDto: UpdateCargoDto,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateCargo(id, updateCargoDto);
+    return this.service.updateCargo(id, updateCargoDto, usuarioIdDe(req));
   }
 
   @UseGuards(RolesGuard)
@@ -90,8 +99,11 @@ export class EstructuraOrganizacionalController {
   @ApiParam({ name: 'id', description: 'ID del cargo' })
   @ApiResponse({ status: 200, description: 'Cargo eliminado exitosamente.' })
   @ApiResponse({ status: 404, description: 'Cargo no encontrado.' })
-  removeCargo(@Param('id', ParseIntPipe) id: number) {
-    return this.service.removeCargo(id);
+  removeCargo(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeCargo(id, usuarioIdDe(req));
   }
 
   // --- Unidades ---
@@ -101,9 +113,17 @@ export class EstructuraOrganizacionalController {
   @Post('unidades')
   @ApiOperation({ summary: 'Crear una nueva unidad' })
   @ApiResponse({ status: 201, description: 'Unidad creada exitosamente.' })
+  @ApiResponse({
+    status: 422,
+    description:
+      'Las unidades las asigna el MOF: utilizá POST /mof/sync para importarlas.',
+  })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createUnidad(@Body() createUnidadDto: CreateUnidadDto) {
-    return this.service.createUnidad(createUnidadDto);
+  createUnidad(
+    @Body() createUnidadDto: CreateUnidadDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createUnidad(createUnidadDto, usuarioIdDe(req));
   }
 
   @Get('unidades')
@@ -135,8 +155,9 @@ export class EstructuraOrganizacionalController {
   updateUnidad(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateUnidadDto: UpdateUnidadDto,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateUnidad(id, updateUnidadDto);
+    return this.service.updateUnidad(id, updateUnidadDto, usuarioIdDe(req));
   }
 
   @UseGuards(RolesGuard)
@@ -146,8 +167,11 @@ export class EstructuraOrganizacionalController {
   @ApiParam({ name: 'id', description: 'ID de la unidad' })
   @ApiResponse({ status: 200, description: 'Unidad eliminada exitosamente.' })
   @ApiResponse({ status: 404, description: 'Unidad no encontrada.' })
-  removeUnidad(@Param('id', ParseIntPipe) id: number) {
-    return this.service.removeUnidad(id);
+  removeUnidad(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeUnidad(id, usuarioIdDe(req));
   }
 
   // --- Instalaciones ---
@@ -164,8 +188,14 @@ export class EstructuraOrganizacionalController {
     status: 400,
     description: 'Datos inválidos o unidad no encontrada.',
   })
-  createInstalacion(@Body() createInstalacionDto: CreateInstalacionDto) {
-    return this.service.createInstalacion(createInstalacionDto);
+  createInstalacion(
+    @Body() createInstalacionDto: CreateInstalacionDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createInstalacion(
+      createInstalacionDto,
+      usuarioIdDe(req),
+    );
   }
 
   @Get('instalaciones')
@@ -204,8 +234,13 @@ export class EstructuraOrganizacionalController {
   updateInstalacion(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateInstalacionDto: UpdateInstalacionDto,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateInstalacion(id, updateInstalacionDto);
+    return this.service.updateInstalacion(
+      id,
+      updateInstalacionDto,
+      usuarioIdDe(req),
+    );
   }
 
   @UseGuards(RolesGuard)
@@ -218,7 +253,10 @@ export class EstructuraOrganizacionalController {
     description: 'Instalación eliminada exitosamente.',
   })
   @ApiResponse({ status: 404, description: 'Instalación no encontrada.' })
-  removeInstalacion(@Param('id', ParseIntPipe) id: number) {
-    return this.service.removeInstalacion(id);
+  removeInstalacion(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeInstalacion(id, usuarioIdDe(req));
   }
 }

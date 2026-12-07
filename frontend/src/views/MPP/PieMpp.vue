@@ -910,10 +910,27 @@ const openModal = (type, item = null) => {
  * procedimientos. La API reemplaza la lista `id_procedimientos` completa, así
  * que al editar hay que conservar los vínculos con los demás procedimientos.
  */
-const CAMPOS_NO_EDITABLES = [
-  "procedimientos", "id_indicador", "id_normativa", "id_sistema_informacion", "id_equipos",
-  "created_at", "updated_at", "deleted_at", "createdAt", "updatedAt", "deletedAt",
-];
+/**
+ * Campos que acepta la API por tipo (sus DTO). Al editar, el formulario parte
+ * del registro completo (con creado_en, modificado_por, ids...), y la API
+ * responde 400 a cualquier campo que no esté en el DTO.
+ */
+const CAMPOS_EDITABLES = {
+  indicador: [
+    "denominacion", "descripcion", "formula", "frecuencia", "fuente_datos",
+    "meta", "metodo_verificacion", "unidad_medida",
+  ],
+  normativa: ["codigo", "nombre", "descripcion", "fecha_emision", "url"],
+  sistema: ["nombre", "version"],
+  equipo: ["nombre", "descripcion"],
+};
+
+const payloadDe = (type, data) =>
+  Object.fromEntries(
+    (CAMPOS_EDITABLES[type] || [])
+      .filter((k) => data[k] !== undefined)
+      .map((k) => [k, data[k]]),
+  );
 
 const idsProcedimientosDe = (item) =>
   (item?.procedimientos || []).map((p) => Number(p.id_procedimiento)).filter(Boolean);
@@ -933,8 +950,7 @@ const saveModal = async () => {
   isSaving.value = true;
   const pId = Number(props.procedimientoId);
   try {
-    const payload = { ...formData.value };
-    CAMPOS_NO_EDITABLES.forEach((k) => delete payload[k]);
+    const payload = payloadDe(modalType.value, formData.value);
     if (mode.value === "create") {
       payload.id_procedimientos = [pId];
     } else {

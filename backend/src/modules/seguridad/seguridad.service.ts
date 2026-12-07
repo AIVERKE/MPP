@@ -1,12 +1,15 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { AuditoriaService } from '../versiones/auditoria.service';
+import { BCRYPT_ROUNDS } from './password.constants';
 import { Usuario } from './entities/usuario.entity';
 import { Rol } from './entities/rol.entity';
 import { UsuarioRolUnidad } from './entities/usuario-rol-unidad.entity';
@@ -26,6 +29,26 @@ import {
   RolMppNombre,
 } from './roles.constants';
 
+/** Nombre con el que se registran los usuarios en Auditoria_Cambios. */
+const TABLA_AUDITORIA_USUARIO = 'Usuario';
+
+/**
+ * Clave del bloqueo consultivo de Postgres que serializa los cambios que
+ * pueden quitar un Super admin, para que dos peticiones simultáneas no se
+ * quiten mutuamente el rol y dejen el sistema sin administrador.
+ */
+const LOCK_SUPER_ADMIN = 7_150_001;
+
+/** Lo que se guarda en la auditoría de un usuario: nunca el hash. */
+interface UsuarioAuditado {
+  id_usuario: number;
+  username: string;
+  correo: string;
+  activo: boolean;
+  roles: string[];
+  alcances: { id_rol: number; id_unidad: number }[];
+}
+
 @Injectable()
 export class SeguridadService {
   constructor(
@@ -38,24 +61,98 @@ export class SeguridadService {
     @InjectRepository(Unidad)
     private readonly unidadRepository: Repository<Unidad>,
     private readonly dataSource: DataSource,
+    private readonly auditoria: AuditoriaService,
   ) {}
 
+  private snapshot(usuario: Usuario): UsuarioAuditado {
+    return {
+      id_usuario: usuario.id_usuario,
+      username: usuario.username,
+      correo: usuario.correo,
+      activo: usuario.activo,
+      roles: (usuario.roles || []).map((r) => r.nombre),
+      alcances: (usuario.alcances || []).map((a) => ({
+        id_rol: a.id_rol,
+        id_unidad: a.id_unidad,
+      })),
+    };
+  }
+
+  private esSuperAdminActivo(u: UsuarioAuditado): boolean {
+    return u.activo && this.esSuperAdmin(u.roles);
+  }
+
   /**
-   * Guarda el usuario y, si se indican, reemplaza sus alcances: el borrado de
-   * los anteriores y el alta de los nuevos van en la misma transacción, y los
-   * nuevos ya vienen validados (antes se borraban y luego podía fallar la
-   * validación, dejando al usuario sin alcances).
+   * Lanza 409 si el cambio deja al sistema sin ningún Super admin activo.
+   * Se llama dentro de la transacción, con el bloqueo consultivo tomado.
+   */
+  private async assertQuedaSuperAdmin(
+    m: EntityManager,
+    antes: UsuarioAuditado,
+    despues: UsuarioAuditado | null,
+  ): Promise<void> {
+    if (!this.esSuperAdminActivo(antes)) return;
+    if (despues && this.esSuperAdminActivo(despues)) return;
+
+    const otros = await m
+      .getRepository(Usuario)
+      .createQueryBuilder('usuario')
+      .innerJoin('usuario.roles', 'rol')
+      .where('rol.nombre = :rol', { rol: ROLES_MPP.SUPER_ADMIN })
+      .andWhere('usuario.activo = true')
+      .andWhere('usuario.id_usuario <> :id', { id: antes.id_usuario })
+      .getCount();
+
+    if (otros === 0) {
+      throw new ConflictException(
+        'No se puede quitar, desactivar ni eliminar al último Super admin activo',
+      );
+    }
+  }
+
+  private async leerUsuario(m: EntityManager, id: number): Promise<Usuario> {
+    return m.getRepository(Usuario).findOneOrFail({
+      where: { id_usuario: id },
+      ...this.usuarioRelations(),
+    });
+  }
+
+  /**
+   * Guarda el usuario y, si se indican, reemplaza sus alcances, todo en una
+   * transacción junto con su auditoría. El borrado de los alcances anteriores
+   * y el alta de los nuevos van juntos, y los nuevos ya vienen validados
+   * (antes se borraban y luego podía fallar la validación, dejando al usuario
+   * sin alcances). `antes` null indica un alta.
    */
   private async guardarConAlcances(
     usuario: Usuario,
+    antes: UsuarioAuditado | null,
     alcances?: UsuarioRolUnidad[],
+    idActor?: number,
   ): Promise<void> {
     await this.dataSource.transaction(async (m) => {
+      if (antes) {
+        await m.query('SELECT pg_advisory_xact_lock($1)', [LOCK_SUPER_ADMIN]);
+        await this.assertQuedaSuperAdmin(m, antes, this.snapshot(usuario));
+      }
       if (alcances) {
-        await m.delete(UsuarioRolUnidad, { id_usuario: usuario.id_usuario });
+        if (antes) {
+          await m.delete(UsuarioRolUnidad, { id_usuario: usuario.id_usuario });
+        }
         usuario.alcances = alcances;
       }
-      await m.save(usuario);
+      const guardado = await m.save(usuario);
+      const despues = await this.leerUsuario(m, guardado.id_usuario);
+      await this.auditoria.registrarCambio(
+        TABLA_AUDITORIA_USUARIO,
+        guardado.id_usuario,
+        antes ? 'UPDATE' : 'CREATE',
+        antes ?? {},
+        this.snapshot(despues),
+        idActor,
+        undefined,
+        m,
+      );
     });
   }
 
@@ -171,11 +268,25 @@ export class SeguridadService {
     return this.sanitize(usuario);
   }
 
+  /**
+   * Única lectura que trae el hash de la contraseña (la columna es
+   * `select: false`): solo la usa el login.
+   */
   async findOneByUsername(username: string): Promise<Usuario | null> {
-    return this.usuarioRepository.findOne({
-      where: { username },
-      relations: ['roles', 'alcances', 'alcances.rol', 'alcances.unidad'],
-    });
+    return this.usuarioRepository
+      .createQueryBuilder('usuario')
+      .addSelect('usuario.password')
+      .leftJoinAndSelect('usuario.roles', 'roles')
+      .leftJoinAndSelect('usuario.alcances', 'alcances')
+      .leftJoinAndSelect('alcances.rol', 'alcances_rol')
+      .leftJoinAndSelect('alcances.unidad', 'alcances_unidad')
+      .where('usuario.username = :username', { username })
+      .getOne();
+  }
+
+  /** Rehace el hash con el coste actual (usuarios creados con uno menor). */
+  async actualizarHashPassword(id: number, hash: string): Promise<void> {
+    await this.usuarioRepository.update({ id_usuario: id }, { password: hash });
   }
 
   findAllRoles() {
@@ -257,7 +368,7 @@ export class SeguridadService {
     return this.esSoloConsultor(roleNames);
   }
 
-  async createUsuario(dto: CreateUsuarioDto) {
+  async createUsuario(dto: CreateUsuarioDto, idActor?: number) {
     const existingUsername = await this.usuarioRepository.findOne({
       where: { username: dto.username },
     });
@@ -274,7 +385,7 @@ export class SeguridadService {
 
     const roles = await this.resolveRoles(dto.roles);
     const alcances = await this.validateAndBuildAlcances(dto.alcances, roles);
-    const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const hashedPassword = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
 
     const usuario = this.usuarioRepository.create({
       username: dto.username,
@@ -282,18 +393,23 @@ export class SeguridadService {
       password: hashedPassword,
       activo: dto.activo ?? true,
       roles,
-      alcances,
     });
 
-    const saved = await this.usuarioRepository.save(usuario);
-    return this.findOneUsuario(saved.id_usuario);
+    await this.guardarConAlcances(usuario, null, alcances, idActor);
+    return this.findOneUsuario(usuario.id_usuario);
   }
 
-  async updateUsuario(id: number, dto: UpdateUsuarioDto) {
+  private async findOneOrThrow(id: number): Promise<Usuario> {
     const usuario = await this.findOneById(id);
     if (!usuario) {
       throw new NotFoundException(`Usuario con id ${id} no encontrado`);
     }
+    return usuario;
+  }
+
+  async updateUsuario(id: number, dto: UpdateUsuarioDto, idActor?: number) {
+    const usuario = await this.findOneOrThrow(id);
+    const antes = this.snapshot(usuario);
 
     if (dto.username && dto.username !== usuario.username) {
       const existing = await this.usuarioRepository.findOne({
@@ -316,7 +432,7 @@ export class SeguridadService {
     }
 
     if (dto.password) {
-      usuario.password = await bcrypt.hash(dto.password, 10);
+      usuario.password = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
     }
 
     if (dto.activo !== undefined) {
@@ -346,33 +462,45 @@ export class SeguridadService {
       );
     }
 
-    await this.guardarConAlcances(usuario, nuevosAlcances);
+    await this.guardarConAlcances(usuario, antes, nuevosAlcances, idActor);
     return this.findOneUsuario(id);
   }
 
-  async removeUsuario(id: number): Promise<void> {
-    const usuario = await this.findOneById(id);
-    if (!usuario) {
-      throw new NotFoundException(`Usuario con id ${id} no encontrado`);
-    }
-    await this.usuarioRepository.softDelete({ id_usuario: id });
+  async removeUsuario(id: number, idActor?: number): Promise<void> {
+    const usuario = await this.findOneOrThrow(id);
+    const antes = this.snapshot(usuario);
+    await this.dataSource.transaction(async (m) => {
+      await m.query('SELECT pg_advisory_xact_lock($1)', [LOCK_SUPER_ADMIN]);
+      await this.assertQuedaSuperAdmin(m, antes, null);
+      await m.softDelete(Usuario, { id_usuario: id });
+      await this.auditoria.registrarCambio(
+        TABLA_AUDITORIA_USUARIO,
+        id,
+        'DELETE',
+        antes,
+        null,
+        idActor,
+        undefined,
+        m,
+      );
+    });
   }
 
-  async updateEstado(id: number, dto: UpdateUsuarioEstadoDto) {
-    const usuario = await this.findOneById(id);
-    if (!usuario) {
-      throw new NotFoundException(`Usuario con id ${id} no encontrado`);
-    }
+  async updateEstado(
+    id: number,
+    dto: UpdateUsuarioEstadoDto,
+    idActor?: number,
+  ) {
+    const usuario = await this.findOneOrThrow(id);
+    const antes = this.snapshot(usuario);
     usuario.activo = dto.activo;
-    await this.usuarioRepository.save(usuario);
+    await this.guardarConAlcances(usuario, antes, undefined, idActor);
     return this.findOneUsuario(id);
   }
 
-  async updateRoles(id: number, dto: UpdateUsuarioRolesDto) {
-    const usuario = await this.findOneById(id);
-    if (!usuario) {
-      throw new NotFoundException(`Usuario con id ${id} no encontrado`);
-    }
+  async updateRoles(id: number, dto: UpdateUsuarioRolesDto, idActor?: number) {
+    const usuario = await this.findOneOrThrow(id);
+    const antes = this.snapshot(usuario);
     usuario.roles = await this.resolveRoles(dto.roles);
     // Limpiar alcances de roles removidos y validar obligatorios
     const roleIds = new Set(usuario.roles.map((r) => r.id_rol));
@@ -383,20 +511,22 @@ export class SeguridadService {
       alcancesFiltrados,
       usuario.roles,
     );
-    await this.guardarConAlcances(usuario, alcances);
+    await this.guardarConAlcances(usuario, antes, alcances, idActor);
     return this.findOneUsuario(id);
   }
 
-  async updateAlcances(id: number, dto: UpdateUsuarioAlcancesDto) {
-    const usuario = await this.findOneById(id);
-    if (!usuario) {
-      throw new NotFoundException(`Usuario con id ${id} no encontrado`);
-    }
+  async updateAlcances(
+    id: number,
+    dto: UpdateUsuarioAlcancesDto,
+    idActor?: number,
+  ) {
+    const usuario = await this.findOneOrThrow(id);
+    const antes = this.snapshot(usuario);
     const alcances = await this.validateAndBuildAlcances(
       dto.alcances,
       usuario.roles || [],
     );
-    await this.guardarConAlcances(usuario, alcances);
+    await this.guardarConAlcances(usuario, antes, alcances, idActor);
     return this.findOneUsuario(id);
   }
 }

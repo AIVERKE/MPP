@@ -1,5 +1,5 @@
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, FindOptionsWhere } from 'typeorm';
 import { Proceso } from '../../modules/procesos/entities/proceso.entity';
 import { Procedimiento } from '../../modules/procesos/entities/procedimiento.entity';
 import { CargoProceso } from '../../modules/procesos/entities/cargo-proceso.entity';
@@ -334,11 +334,11 @@ export class ProcedimientosDemoSeeder implements Seeder {
         (u) => normalizar(u.nombre) === normalizar(carril.unidad),
       );
       if (!unidad) {
-        const { max } = await unidadRepo
+        const { max } = (await unidadRepo
           .createQueryBuilder('u')
           .withDeleted()
           .select('COALESCE(MAX(u.id_unidad), 0)', 'max')
-          .getRawOne();
+          .getRawOne<{ max: string }>()) ?? { max: '0' };
         unidad = await unidadRepo.save(
           unidadRepo.create({
             id_unidad: Number(max) + 1,
@@ -355,21 +355,24 @@ export class ProcedimientosDemoSeeder implements Seeder {
         (c) => normalizar(c.nombre) === normalizar(carril.cargo),
       );
       if (!cargo) {
-        const { max } = await cargoRepo
+        const { max } = (await cargoRepo
           .createQueryBuilder('c')
           .withDeleted()
           .select('COALESCE(MAX(c.id_cargo), 0)', 'max')
-          .getRawOne();
+          .getRawOne<{ max: string }>()) ?? { max: '0' };
         cargo = await cargoRepo.save(
           cargoRepo.create({
             id_cargo: Number(max) + 1,
             nombre: carril.cargo,
-            descripcion: 'DEMO - creado por el seeder de procedimientos de ejemplo',
+            descripcion:
+              'DEMO - creado por el seeder de procedimientos de ejemplo',
           }),
         );
         unidad.cargos = [...(unidad.cargos || []), cargo];
         await unidadRepo.save(unidad);
-        console.log(`  + Cargo DEMO creado: ${cargo.nombre} en ${unidad.nombre}`);
+        console.log(
+          `  + Cargo DEMO creado: ${cargo.nombre} en ${unidad.nombre}`,
+        );
       }
 
       resueltos.set(carril.key, { unidad, cargo });
@@ -470,7 +473,10 @@ export class ProcedimientosDemoSeeder implements Seeder {
     });
   }
 
-  protected async limpiarFlujo(manager: EntityManager, idProcedimiento: number) {
+  protected async limpiarFlujo(
+    manager: EntityManager,
+    idProcedimiento: number,
+  ) {
     const operaciones: Array<{ id: number }> = await manager.query(
       'SELECT id_operaciones AS id FROM "Operacion" WHERE id_procedimiento = $1',
       [idProcedimiento],
@@ -486,11 +492,26 @@ export class ProcedimientosDemoSeeder implements Seeder {
       return rows.map((r) => r.id);
     };
     const auditables: Array<[string, string]> = [
-      ['Actividad', 'SELECT id_actividad AS id FROM "Actividad" WHERE id_operaciones = ANY($1)'],
-      ['OperacionCargo', 'SELECT id FROM operacion_cargo WHERE id_operacion = ANY($1)'],
-      ['Requisitos', 'SELECT id_requisitos AS id FROM "Requisitos" WHERE id_operacion = ANY($1)'],
-      ['Riesgo', 'SELECT id_riesgo AS id FROM "Riesgo" WHERE id_operacion = ANY($1)'],
-      ['Control', 'SELECT id_control AS id FROM "Control" WHERE id_operacion = ANY($1)'],
+      [
+        'Actividad',
+        'SELECT id_actividad AS id FROM "Actividad" WHERE id_operaciones = ANY($1)',
+      ],
+      [
+        'OperacionCargo',
+        'SELECT id FROM operacion_cargo WHERE id_operacion = ANY($1)',
+      ],
+      [
+        'Requisitos',
+        'SELECT id_requisitos AS id FROM "Requisitos" WHERE id_operacion = ANY($1)',
+      ],
+      [
+        'Riesgo',
+        'SELECT id_riesgo AS id FROM "Riesgo" WHERE id_operacion = ANY($1)',
+      ],
+      [
+        'Control',
+        'SELECT id_control AS id FROM "Control" WHERE id_operacion = ANY($1)',
+      ],
       [
         'DocumentoReferencia',
         'SELECT id_documento_referencia AS id FROM operacion_documento_referencia WHERE id_operacion = ANY($1)',
@@ -543,7 +564,8 @@ export class ProcedimientosDemoSeeder implements Seeder {
       '"Riesgo"',
       '"Control"',
     ]) {
-      const columna = tabla === '"Actividad"' ? 'id_operaciones' : 'id_operacion';
+      const columna =
+        tabla === '"Actividad"' ? 'id_operaciones' : 'id_operacion';
       await manager.query(`DELETE FROM ${tabla} WHERE ${columna} = ANY($1)`, [
         opIds,
       ]);
@@ -569,7 +591,9 @@ export class ProcedimientosDemoSeeder implements Seeder {
       const nro = index + 1;
       const carril = carriles.get(paso.carril);
       if (!carril) {
-        throw new Error(`${demo.codigo} paso ${nro}: carril "${paso.carril}" no definido`);
+        throw new Error(
+          `${demo.codigo} paso ${nro}: carril "${paso.carril}" no definido`,
+        );
       }
 
       const operacion = await manager.save(
@@ -691,7 +715,7 @@ export class ProcedimientosDemoSeeder implements Seeder {
       const repo = manager.getRepository(entidad);
       for (const item of items) {
         const existente = await repo.findOne({
-          where: { [campoClave]: item[campoClave] } as any,
+          where: { [campoClave]: item[campoClave] } as FindOptionsWhere<T>,
           relations: ['procedimientos'],
         });
         const actuales = (existente?.procedimientos || []).filter(

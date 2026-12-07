@@ -14,10 +14,12 @@ async function bootstrap() {
   app.enableCors({ origin: resolveCorsOrigins() });
   app.useGlobalPipes(
     new ValidationPipe({
-      // Descarta del body todo campo que no esté declarado y decorado en el
-      // DTO: evita que el cliente asigne columnas internas (id_elaborador,
-      // version, PKs, deletedAt...) vía Object.assign / repo.create.
+      // Solo se aceptan los campos declarados y decorados en el DTO: evita
+      // que el cliente asigne columnas internas (id_elaborador, version, PKs,
+      // deletedAt...) vía Object.assign / repo.create. Un campo de más da 400
+      // en lugar de ignorarse en silencio, para que el error se vea.
       whitelist: true,
+      forbidNonWhitelisted: true,
       transform: true,
       transformOptions: { enableImplicitConversion: true },
     }),
@@ -39,4 +41,4 @@ async function bootstrap() {
 
   await app.listen(process.env.PORT ?? 3000);
 }
-bootstrap();
+void bootstrap();

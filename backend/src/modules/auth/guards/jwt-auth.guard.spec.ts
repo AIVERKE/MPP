@@ -5,6 +5,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
+import { App } from 'supertest/types';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { Public } from '../decorators/public.decorator';
@@ -47,7 +48,7 @@ const mockSeguridadService = {
 
 describe('JwtAuthGuard (global)', () => {
   const JWT_SECRET = 'test-secret';
-  let app: INestApplication;
+  let app: INestApplication<App>;
   let jwtService: JwtService;
 
   beforeEach(async () => {

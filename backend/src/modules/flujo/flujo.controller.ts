@@ -44,8 +44,10 @@ import {
   CreateCondicionTareaDto,
   UpdateCondicionTareaDto,
 } from './dto/condicion-tarea.dto';
-
-type RequestConUsuario = { user?: { userId?: number | string } };
+import {
+  type RequestConUsuario,
+  usuarioIdDe,
+} from '../auth/interfaces/request-con-usuario';
 
 @ApiTags('Flujo de Procedimientos')
 @Controller('flujo')
@@ -70,10 +72,7 @@ export class FlujoController {
     @Param('id', ParseIntPipe) id: number,
     @Req() req: RequestConUsuario,
   ) {
-    return this.matrizService.obtenerMatriz(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.matrizService.obtenerMatriz(id, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -94,11 +93,7 @@ export class FlujoController {
     @Body() dto: GuardarFilaMatrizDto,
     @Req() req: RequestConUsuario,
   ) {
-    return this.matrizService.guardarFila(
-      id,
-      dto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.matrizService.guardarFila(id, dto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -117,11 +112,7 @@ export class FlujoController {
     @Param('idOperacion', ParseIntPipe) idOperacion: number,
     @Req() req: RequestConUsuario,
   ) {
-    return this.matrizService.eliminarFila(
-      id,
-      idOperacion,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.matrizService.eliminarFila(id, idOperacion, usuarioIdDe(req));
   }
 
   // --- Operaciones ---
@@ -132,11 +123,11 @@ export class FlujoController {
   @ApiOperation({ summary: 'Crear una nueva operación' })
   @ApiResponse({ status: 201, description: 'Operación creada exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createOperacion(@Body() createDto: CreateOperacionDto, @Req() req: any) {
-    return this.service.createOperacion(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createOperacion(
+    @Body() createDto: CreateOperacionDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createOperacion(createDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -149,14 +140,11 @@ export class FlujoController {
     description: 'Lista de operaciones obtenida exitosamente.',
   })
   findAllOperaciones(
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
     @Query('id_procedimiento', new ParseIntPipe({ optional: true }))
     id_procedimiento?: number,
   ) {
-    return this.service.findAllOperaciones(
-      req.user?.userId ? Number(req.user.userId) : undefined,
-      id_procedimiento,
-    );
+    return this.service.findAllOperaciones(usuarioIdDe(req), id_procedimiento);
   }
 
   @Get('operaciones/:id')
@@ -181,13 +169,9 @@ export class FlujoController {
   updateOperacion(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateOperacionDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateOperacion(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateOperacion(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -200,11 +184,11 @@ export class FlujoController {
     description: 'Operación eliminada exitosamente.',
   })
   @ApiResponse({ status: 404, description: 'Operación no encontrada.' })
-  removeOperacion(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeOperacion(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeOperacion(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeOperacion(id, usuarioIdDe(req));
   }
 
   // --- Actividades ---
@@ -215,11 +199,11 @@ export class FlujoController {
   @ApiOperation({ summary: 'Crear una nueva actividad' })
   @ApiResponse({ status: 201, description: 'Actividad creada exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createActividad(@Body() createDto: CreateActividadDto, @Req() req: any) {
-    return this.service.createActividad(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createActividad(
+    @Body() createDto: CreateActividadDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createActividad(createDto, usuarioIdDe(req));
   }
 
   @Get('actividades')
@@ -254,13 +238,9 @@ export class FlujoController {
   updateActividad(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateActividadDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateActividad(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateActividad(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -273,11 +253,11 @@ export class FlujoController {
     description: 'Actividad eliminada exitosamente.',
   })
   @ApiResponse({ status: 404, description: 'Actividad no encontrada.' })
-  removeActividad(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeActividad(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeActividad(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeActividad(id, usuarioIdDe(req));
   }
 
   // --- Figuras ---
@@ -296,11 +276,11 @@ export class FlujoController {
     type: FiguraResponseDto,
   })
   @ApiBadRequestResponse({ description: 'Datos inválidos o codigo duplicado.' })
-  createFigura(@Body() createDto: CreateFiguraDto, @Req() req: any) {
-    return this.service.createFigura(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createFigura(
+    @Body() createDto: CreateFiguraDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createFigura(createDto, usuarioIdDe(req));
   }
 
   @Get('figuras')
@@ -342,13 +322,9 @@ export class FlujoController {
   updateFigura(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateFiguraDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateFigura(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateFigura(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -358,11 +334,11 @@ export class FlujoController {
   @ApiParam({ name: 'id', description: 'ID de la figura' })
   @ApiNoContentResponse({ description: 'Figura eliminada exitosamente.' })
   @ApiNotFoundResponse({ description: 'Figura no encontrada.' })
-  removeFigura(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeFigura(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeFigura(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeFigura(id, usuarioIdDe(req));
   }
 
   // --- Acciones ---
@@ -383,11 +359,11 @@ export class FlujoController {
   @ApiBadRequestResponse({
     description: 'Datos inválidos o figura referenciada no existe.',
   })
-  createAccion(@Body() createDto: CreateAccionDto, @Req() req: any) {
-    return this.service.createAccion(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createAccion(
+    @Body() createDto: CreateAccionDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createAccion(createDto, usuarioIdDe(req));
   }
 
   @Get('acciones')
@@ -431,13 +407,9 @@ export class FlujoController {
   updateAccion(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateAccionDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateAccion(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateAccion(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -447,11 +419,11 @@ export class FlujoController {
   @ApiParam({ name: 'id', description: 'ID de la acción' })
   @ApiNoContentResponse({ description: 'Acción eliminada exitosamente.' })
   @ApiNotFoundResponse({ description: 'Acción no encontrada.' })
-  removeAccion(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeAccion(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeAccion(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeAccion(id, usuarioIdDe(req));
   }
 
   // --- Operación-Cargo ---
@@ -464,12 +436,9 @@ export class FlujoController {
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   createOperacionCargo(
     @Body() createDto: CreateOperacionCargoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.createOperacionCargo(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.createOperacionCargo(createDto, usuarioIdDe(req));
   }
 
   @Get('operacion-cargos')
@@ -504,13 +473,9 @@ export class FlujoController {
   updateOperacionCargo(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateOperacionCargoDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateOperacionCargo(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateOperacionCargo(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -522,11 +487,11 @@ export class FlujoController {
   @ApiParam({ name: 'id', description: 'ID de la relación' })
   @ApiResponse({ status: 200, description: 'Relación eliminada exitosamente.' })
   @ApiResponse({ status: 404, description: 'Relación no encontrada.' })
-  removeOperacionCargo(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeOperacionCargo(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeOperacionCargo(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeOperacionCargo(id, usuarioIdDe(req));
   }
 
   // --- Tareas ---
@@ -537,11 +502,11 @@ export class FlujoController {
   @ApiOperation({ summary: 'Crear una nueva tarea' })
   @ApiResponse({ status: 201, description: 'Tarea creada exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createTarea(@Body() createDto: CreateTareaDto, @Req() req: any) {
-    return this.service.createTarea(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createTarea(
+    @Body() createDto: CreateTareaDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createTarea(createDto, usuarioIdDe(req));
   }
 
   @Get('tareas')
@@ -573,13 +538,9 @@ export class FlujoController {
   updateTarea(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateTareaDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateTarea(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateTarea(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -589,11 +550,11 @@ export class FlujoController {
   @ApiParam({ name: 'id', description: 'ID de la tarea' })
   @ApiResponse({ status: 200, description: 'Tarea eliminada exitosamente.' })
   @ApiResponse({ status: 404, description: 'Tarea no encontrada.' })
-  removeTarea(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeTarea(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeTarea(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeTarea(id, usuarioIdDe(req));
   }
 
   // --- Condiciones de Tarea ---
@@ -604,11 +565,11 @@ export class FlujoController {
   @ApiOperation({ summary: 'Crear una condición IF/ELSE para una tarea' })
   @ApiResponse({ status: 201, description: 'Condición creada exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
-  createCondicion(@Body() createDto: CreateCondicionTareaDto, @Req() req: any) {
-    return this.service.createCondicion(
-      createDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  createCondicion(
+    @Body() createDto: CreateCondicionTareaDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.createCondicion(createDto, usuarioIdDe(req));
   }
 
   @Get('condiciones/tarea/:idTarea')
@@ -647,13 +608,9 @@ export class FlujoController {
   updateCondicion(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateCondicionTareaDto,
-    @Req() req: any,
+    @Req() req: RequestConUsuario,
   ) {
-    return this.service.updateCondicion(
-      id,
-      updateDto,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+    return this.service.updateCondicion(id, updateDto, usuarioIdDe(req));
   }
 
   @ApiBearerAuth()
@@ -666,10 +623,10 @@ export class FlujoController {
     description: 'Condición eliminada exitosamente.',
   })
   @ApiResponse({ status: 404, description: 'Condición no encontrada.' })
-  removeCondicion(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.removeCondicion(
-      id,
-      req.user?.userId ? Number(req.user.userId) : undefined,
-    );
+  removeCondicion(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestConUsuario,
+  ) {
+    return this.service.removeCondicion(id, usuarioIdDe(req));
   }
 }

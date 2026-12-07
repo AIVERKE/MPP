@@ -1,6 +1,7 @@
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { BCRYPT_ROUNDS } from '../../modules/seguridad/password.constants';
 import { describirPassword, passwordAdminSeed } from '../seed-guard';
 import { Usuario } from '../../modules/seguridad/entities/usuario.entity';
 import { Rol } from '../../modules/seguridad/entities/rol.entity';
@@ -65,9 +66,7 @@ export default class AdminSeguridadSeeder implements Seeder {
         const yaTieneSuper = sinLegacy.some(
           (r) => r.nombre === ROLES_MPP.SUPER_ADMIN,
         );
-        u.roles = yaTieneSuper
-          ? sinLegacy
-          : [...sinLegacy, superAdminRole];
+        u.roles = yaTieneSuper ? sinLegacy : [...sinLegacy, superAdminRole];
         await userRepo.save(u);
         console.log(
           `  ~ Migrado ${u.username}: ${ROL_ADMIN_LEGACY} → ${ROLES_MPP.SUPER_ADMIN}`,
@@ -76,7 +75,7 @@ export default class AdminSeguridadSeeder implements Seeder {
     }
 
     const password = passwordAdminSeed('Admin123!');
-    const passwordHash = await bcrypt.hash(password.password, 10);
+    const passwordHash = await bcrypt.hash(password.password, BCRYPT_ROUNDS);
 
     let admin = await userRepo.findOne({
       where: { username: 'admin' },
