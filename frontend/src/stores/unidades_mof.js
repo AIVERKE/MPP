@@ -58,7 +58,7 @@ export const useAllUnidadesMofStore = defineStore(
                 setTimeout(() => URL.revokeObjectURL(url), 60000);
             } catch (err) {
                 tab?.close();
-                throw new Error(mofErrorMessage(err));
+                throw new Error(mofErrorMessage(err), { cause: err });
             }
         };
 

@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import vuetify from 'vite-plugin-vuetify'
 import path from 'path'
@@ -13,6 +13,11 @@ export default defineConfig({
     alias:{
       '@':path.resolve(__dirname, './src')
     }
-  }
-  
+  },
+  test: {
+    environment: 'happy-dom',
+    include: ['src/**/*.spec.js'],
+    // Vuetify importa sus .css desde los componentes: que lo procese Vite.
+    server: { deps: { inline: ['vuetify'] } },
+  },
 })

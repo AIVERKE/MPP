@@ -7,7 +7,6 @@ import { useAllClasesMofStore } from "@/stores/clases_mof";
 // --- PLUGINS & UTILS ---
 import {
   getClaseNombre,
-  getNivelNombre,
   getClaseColor,
   highlightText,
 } from "@/utils/mofHelpers";
@@ -74,7 +73,6 @@ async function verReporte(id) {
 
 const resolveClaseColor = (val) => getClaseColor(val, clasesStore.clases);
 const resolveClase = (val) => getClaseNombre(val, clasesStore.clases);
-const resolveNivel = (val) => getNivelNombre(val, nivelesStore.niveles);
 </script>
 
 <template>
