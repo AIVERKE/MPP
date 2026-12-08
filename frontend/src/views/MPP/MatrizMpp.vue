@@ -340,6 +340,227 @@ const handleBeforeUnload = (event) => {
 /** Antes de cambiar de estado se guarda todo: tras salir de Borrador la API rechaza cambios. */
 const beforeEstadoChange = () => flushPendingSaves();
 
+// --- HISTORIAL DESHACER / REHACER (Ctrl+Z / Ctrl+Y) ---
+const MAX_HISTORY_STEPS = 50;
+const HISTORY_COALESCE_MS = 600;
+const TEXT_HISTORY_FIELDS = new Set([
+  "actividad",
+  "tarea",
+  "texto_figura",
+  "riesgo",
+  "control",
+  "requisitos",
+  "referencia",
+  "solicitante",
+  "salida",
+  "plazo",
+]);
+
+const undoStack = ref([]);
+const redoStack = ref([]);
+const canUndo = computed(() => undoStack.value.length > 0);
+const canRedo = computed(() => redoStack.value.length > 0);
+let isApplyingHistory = false;
+let lastHistoryEditKey = null;
+let lastHistoryEditAt = 0;
+
+const cloneMatrixSnapshot = (list) =>
+  list.map((row) => ({
+    id: row.id,
+    ...Object.fromEntries(MATRIX_FIELDS_TO_WATCH.map((f) => [f, row[f]])),
+  }));
+
+const captureCurrentSnapshot = () => cloneMatrixSnapshot(rows.value);
+
+const clearMatrixHistory = () => {
+  undoStack.value = [];
+  redoStack.value = [];
+  lastHistoryEditKey = null;
+  lastHistoryEditAt = 0;
+};
+
+const recordHistoryChange = (oldRows, newRows) => {
+  if (isApplyingHistory || !oldRows) return;
+
+  let structuralChange = oldRows.length !== newRows.length;
+  const changedKeys = [];
+
+  if (!structuralChange) {
+    for (let i = 0; i < newRows.length; i++) {
+      const nr = newRows[i];
+      const or = oldRows[i];
+      if (!or || nr.id !== or.id) {
+        structuralChange = true;
+        break;
+      }
+      for (const f of MATRIX_FIELDS_TO_WATCH) {
+        if (nr[f] !== or[f]) {
+          changedKeys.push(`${nr.id}:${f}`);
+        }
+      }
+    }
+  }
+
+  if (!structuralChange && changedKeys.length === 0) return;
+
+  const now = Date.now();
+  const singleTextKey =
+    !structuralChange &&
+    changedKeys.length === 1 &&
+    TEXT_HISTORY_FIELDS.has(changedKeys[0].split(":")[1])
+      ? changedKeys[0]
+      : null;
+
+  const shouldCoalesce =
+    singleTextKey &&
+    singleTextKey === lastHistoryEditKey &&
+    now - lastHistoryEditAt < HISTORY_COALESCE_MS &&
+    undoStack.value.length > 0;
+
+  if (!shouldCoalesce) {
+    undoStack.value = [
+      ...undoStack.value.slice(-(MAX_HISTORY_STEPS - 1)),
+      cloneMatrixSnapshot(oldRows),
+    ];
+  }
+
+  redoStack.value = [];
+  lastHistoryEditKey = singleTextKey;
+  lastHistoryEditAt = now;
+};
+
+const deleteRemovedRowSilently = async (row) => {
+  if (saveTimeouts[row.id]) {
+    clearTimeout(saveTimeouts[row.id]);
+    delete saveTimeouts[row.id];
+  }
+  removedRows.add(row.id);
+  dirtyRows.delete(row.id);
+  if (savePromises.has(row.id)) {
+    await savePromises.get(row.id);
+  }
+  refreshPending();
+  if (row.savedIds?.operacion && activeProcedimientoId) {
+    try {
+      await mppStore.deleteMatrixRow(row.savedIds, activeProcedimientoId);
+    } catch (e) {
+      console.error(`[MatrixUI] Error al revertir fila ${row.nro}:`, e);
+    }
+  }
+};
+
+const applyHistorySnapshot = (targetSnapshot) => {
+  if (!Array.isArray(targetSnapshot) || targetSnapshot.length === 0) return;
+
+  isApplyingHistory = true;
+  lastHistoryEditKey = null;
+  lastHistoryEditAt = 0;
+
+  const currentById = new Map(rows.value.map((r) => [r.id, r]));
+  const targetIds = new Set(targetSnapshot.map((r) => r.id));
+
+  rows.value
+    .filter((r) => !targetIds.has(r.id))
+    .forEach((r) => {
+      deleteRemovedRowSilently(r);
+    });
+
+  rows.value = targetSnapshot.map((snap) => {
+    const existing = currentById.get(snap.id);
+    if (existing) {
+      MATRIX_FIELDS_TO_WATCH.forEach((f) => {
+        existing[f] = snap[f];
+      });
+      return existing;
+    }
+    removedRows.delete(snap.id);
+    return {
+      id: snap.id,
+      ...Object.fromEntries(MATRIX_FIELDS_TO_WATCH.map((f) => [f, snap[f]])),
+      status: "idle",
+      savedIds: {
+        operacion: null,
+        actividad: null,
+        tarea: null,
+        responsable: null,
+        riesgo: null,
+        control: null,
+        requisito: null,
+      },
+    };
+  });
+
+  nextTick(() => {
+    isApplyingHistory = false;
+    autoResizeAllTextareas();
+    calculateEditorConnections();
+  });
+};
+
+const undoMatrix = () => {
+  if (soloLectura.value || !undoStack.value.length) return;
+  const currentSnap = captureCurrentSnapshot();
+  const previousSnap = undoStack.value[undoStack.value.length - 1];
+  undoStack.value = undoStack.value.slice(0, -1);
+  redoStack.value = [
+    ...redoStack.value.slice(-(MAX_HISTORY_STEPS - 1)),
+    currentSnap,
+  ];
+  applyHistorySnapshot(previousSnap);
+};
+
+const redoMatrix = () => {
+  if (soloLectura.value || !redoStack.value.length) return;
+  const currentSnap = captureCurrentSnapshot();
+  const nextSnap = redoStack.value[redoStack.value.length - 1];
+  redoStack.value = redoStack.value.slice(0, -1);
+  undoStack.value = [
+    ...undoStack.value.slice(-(MAX_HISTORY_STEPS - 1)),
+    currentSnap,
+  ];
+  applyHistorySnapshot(nextSnap);
+};
+
+const handleMatrixKeydown = (event) => {
+  if (soloLectura.value || isHydrating.value) return;
+  if (
+    showLaneManager.value ||
+    showCreateAction.value ||
+    showCondicionPanel.value ||
+    showPreview.value
+  ) {
+    return;
+  }
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+
+  const key = event.key.toLowerCase();
+  const isUndo = key === "z" && !event.shiftKey;
+  const isRedo =
+    (key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey);
+  if (!isUndo && !isRedo) return;
+
+  const activeEl = document.activeElement;
+  const isEditable =
+    activeEl &&
+    (activeEl.tagName === "INPUT" ||
+      activeEl.tagName === "TEXTAREA" ||
+      activeEl.isContentEditable);
+  if (
+    isEditable &&
+    matrixEditorContainer.value &&
+    !matrixEditorContainer.value.contains(activeEl)
+  ) {
+    return;
+  }
+
+  event.preventDefault();
+  if (isUndo) {
+    undoMatrix();
+  } else {
+    redoMatrix();
+  }
+};
+
 // Auto-guardado: snapshot de campos concretos (sin JSON clone profundo)
 watch(
   () =>
@@ -349,6 +570,8 @@ watch(
     })),
   (newRows, oldRows) => {
     if (isHydrating.value || isUnmounted || soloLectura.value) return;
+
+    recordHistoryChange(oldRows, newRows);
 
     newRows.forEach((row) => {
       const oldRow = oldRows?.find((r) => r.id === row.id);
@@ -379,6 +602,7 @@ watch(
   async (nuevo) => {
     // Las filas cargadas son del procedimiento anterior: se guardan con su id.
     await flushPendingSaves();
+    clearMatrixHistory();
     activeProcedimientoId = nuevo;
   },
 );
@@ -626,6 +850,22 @@ const removeRow = async (index) => {
 // --- LÓGICA DE FIGURAS DINÁMICAS ---
 const getActionVisuals = (accionId) =>
   resolveActionVisuals(mppStore.acciones, accionId);
+
+const getNodeSizeClass = (text, codigoFigura) => {
+  if (!["circulo", "rombo", "triangulo"].includes(codigoFigura)) return "";
+  const raw = String(text || "").trim();
+  if (!raw) return "";
+  const lineBreaks = (raw.match(/\n/g) || []).length;
+  const effectiveLen = raw.length + lineBreaks * 12;
+  if (codigoFigura === "circulo") {
+    if (effectiveLen > 45) return "node-size-lg";
+    if (effectiveLen > 16) return "node-size-md";
+    return "";
+  }
+  if (effectiveLen > 55) return "node-size-lg";
+  if (effectiveLen > 24) return "node-size-md";
+  return "";
+};
 
 const tareaOptionsForCondicion = computed(() => {
   return rows.value
@@ -1422,6 +1662,7 @@ onMounted(async () => {
   } finally {
     // IMPORTANTE: Esperar al siguiente ciclo de renderizado para apagar el escudo
     nextTick(() => {
+      clearMatrixHistory();
       isHydrating.value = false; // APAGAR ESCUDO
       calculateEditorConnections();
       autoResizeAllTextareas();
@@ -1443,6 +1684,7 @@ const handleResize = () => {
 onMounted(() => {
   window.addEventListener("resize", handleResize);
   window.addEventListener("beforeunload", handleBeforeUnload);
+  window.addEventListener("keydown", handleMatrixKeydown);
 
   nextTick(() => {
     if (typeof ResizeObserver !== "undefined") {
@@ -1499,6 +1741,7 @@ onUnmounted(() => {
   isUnmounted = true;
   window.removeEventListener("resize", handleResize);
   window.removeEventListener("beforeunload", handleBeforeUnload);
+  window.removeEventListener("keydown", handleMatrixKeydown);
   if (editorResizeObserver) editorResizeObserver.disconnect();
   if (previewResizeObserver) previewResizeObserver.disconnect();
 });
@@ -1879,6 +2122,38 @@ watch(
             Agregar Operación
           </v-btn>
 
+          <v-tooltip text="Deshacer (Ctrl+Z)" location="bottom">
+            <template #activator="{ props: tipProps }">
+              <v-btn
+                v-bind="tipProps"
+                icon="mdi-undo"
+                variant="tonal"
+                color="secondary"
+                size="small"
+                class="rounded-lg"
+                aria-label="Deshacer"
+                :disabled="soloLectura || !canUndo"
+                @click="undoMatrix"
+              ></v-btn>
+            </template>
+          </v-tooltip>
+
+          <v-tooltip text="Rehacer (Ctrl+Y)" location="bottom">
+            <template #activator="{ props: tipProps }">
+              <v-btn
+                v-bind="tipProps"
+                icon="mdi-redo"
+                variant="tonal"
+                color="secondary"
+                size="small"
+                class="rounded-lg"
+                aria-label="Rehacer"
+                :disabled="soloLectura || !canRedo"
+                @click="redoMatrix"
+              ></v-btn>
+            </template>
+          </v-tooltip>
+
           <v-btn
             color="primary"
             variant="tonal"
@@ -2132,7 +2407,13 @@ watch(
                 <div
                   class="cell-flow-node"
                   :data-row-nro="row.nro"
-                  :class="getActionVisuals(row.accionId).codigoFigura"
+                  :class="[
+                    getActionVisuals(row.accionId).codigoFigura,
+                    getNodeSizeClass(
+                      row.texto_figura,
+                      getActionVisuals(row.accionId).codigoFigura,
+                    ),
+                  ]"
                   :style="{ backgroundColor: getActionVisuals(row.accionId).colorHex }"
                 >
                   <div class="cell-flow-text-wrapper">
@@ -2819,6 +3100,7 @@ watch(
                     <div
                       class="cell-flow-node"
                       :class="node.codigoFigura"
+                      :title="node.label"
                       :style="{
                         backgroundColor: node.isUnsaved ? '#94a3b8' : node.colorHex,
                       }"
@@ -3026,7 +3308,14 @@ watch(
                         v-if="shouldShowFlowNode(row, cargo)"
                         class="preview-node d-flex align-center justify-center text-center pa-4 mx-auto"
                         :data-row-nro="row.nro"
-                        :class="getActionVisuals(row.accionId).codigoFigura"
+                        :title="row.texto_figura || row.tarea || 'Sin texto'"
+                        :class="[
+                          getActionVisuals(row.accionId).codigoFigura,
+                          getNodeSizeClass(
+                            row.texto_figura || row.tarea,
+                            getActionVisuals(row.accionId).codigoFigura,
+                          ),
+                        ]"
                         :style="{ backgroundColor: getActionVisuals(row.accionId).colorHex }"
                       >
                         <span class="preview-text font-weight-bold">
@@ -3390,13 +3679,20 @@ watch(
   border-radius: 8px;
   padding: 8px 12px !important;
   box-sizing: border-box;
+  overflow: hidden;
 }
 
 .preview-text {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
   font-size: 0.7rem;
   line-height: 1.2;
-  max-width: 92%;
   overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   word-break: normal;
   color: white;
   text-align: center;
@@ -3407,6 +3703,8 @@ watch(
   border-radius: 8px;
   width: 148px !important;
   min-height: 58px !important;
+  height: auto !important;
+  max-height: 190px !important;
 }
 
 .preview-node.circulo {
@@ -3416,6 +3714,20 @@ watch(
   min-width: 88px !important;
   min-height: 88px !important;
   padding: 10px !important;
+}
+.preview-node.circulo.node-size-md {
+  width: 118px !important;
+  height: 118px !important;
+  min-width: 118px !important;
+  min-height: 118px !important;
+  padding: 14px !important;
+}
+.preview-node.circulo.node-size-lg {
+  width: 148px !important;
+  height: 148px !important;
+  min-width: 148px !important;
+  min-height: 148px !important;
+  padding: 18px !important;
 }
 
 .preview-node.rombo {
@@ -3427,17 +3739,36 @@ watch(
   border-radius: 0 !important;
   padding: 18px 28px !important;
 }
+.preview-node.rombo.node-size-md {
+  width: 192px !important;
+  height: 126px !important;
+  min-width: 192px !important;
+  min-height: 126px !important;
+  padding: 24px 36px !important;
+}
+.preview-node.rombo.node-size-lg {
+  width: 218px !important;
+  height: 146px !important;
+  min-width: 218px !important;
+  min-height: 146px !important;
+  padding: 28px 42px !important;
+}
 
 .preview-node.elipse {
   border-radius: 9999px !important;
   width: 148px !important;
   min-height: 56px !important;
+  height: auto !important;
+  max-height: 136px !important;
+  padding: 10px 18px !important;
 }
 
 .preview-node.paralelogramo {
   clip-path: polygon(12% 0%, 100% 0%, 88% 100%, 0% 100%);
   width: 162px !important;
   min-height: 64px !important;
+  height: auto !important;
+  max-height: 190px !important;
   border-radius: 0 !important;
   padding: 10px 24px !important;
 }
@@ -3451,15 +3782,30 @@ watch(
   border-radius: 0 !important;
   padding: 36px 20px 8px !important;
 }
+.preview-node.triangulo.node-size-md {
+  width: 168px !important;
+  height: 120px !important;
+  min-width: 168px !important;
+  min-height: 120px !important;
+  padding: 44px 24px 10px !important;
+}
+.preview-node.triangulo.node-size-lg {
+  width: 196px !important;
+  height: 140px !important;
+  min-width: 196px !important;
+  min-height: 140px !important;
+  padding: 52px 28px 12px !important;
+}
 
 .preview-node.hexagono {
   clip-path: polygon(16% 0%, 84% 0%, 100% 50%, 84% 100%, 16% 100%, 0% 50%);
   width: 152px !important;
-  height: 76px !important;
-  min-width: 152px !important;
   min-height: 76px !important;
+  height: auto !important;
+  max-height: 180px !important;
+  min-width: 152px !important;
   border-radius: 0 !important;
-  padding: 10px 24px !important;
+  padding: 12px 26px !important;
 }
 
 /* Conectores de flujo */
@@ -3494,19 +3840,33 @@ watch(
   position: relative;
   transition: transform 0.2s ease;
   box-sizing: border-box;
+  overflow: hidden;
+}
+
+.cell-flow-text-wrapper {
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .cell-flow-node.rectangulo {
   border-radius: 6px !important;
   width: 118px !important;
-  height: 56px !important;
   min-width: 118px !important;
   min-height: 56px !important;
+  height: auto !important;
+  max-height: 168px !important;
+  padding: 6px 8px;
 }
 
 .cell-flow-node.rectangulo .cell-flow-text-wrapper {
-  width: 102px;
-  height: 46px;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  max-height: 156px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3521,11 +3881,36 @@ watch(
 }
 
 .cell-flow-node.circulo .cell-flow-text-wrapper {
-  width: 62px;
+  width: 60px;
   height: 56px;
+  max-height: 56px;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.cell-flow-node.circulo.node-size-md {
+  width: 104px !important;
+  height: 104px !important;
+  min-width: 104px !important;
+  min-height: 104px !important;
+}
+.cell-flow-node.circulo.node-size-md .cell-flow-text-wrapper {
+  width: 76px;
+  height: 74px;
+  max-height: 74px;
+}
+
+.cell-flow-node.circulo.node-size-lg {
+  width: 134px !important;
+  height: 134px !important;
+  min-width: 134px !important;
+  min-height: 134px !important;
+}
+.cell-flow-node.circulo.node-size-lg .cell-flow-text-wrapper {
+  width: 96px;
+  height: 94px;
+  max-height: 94px;
 }
 
 .cell-flow-node.rombo {
@@ -3540,21 +3925,50 @@ watch(
 .cell-flow-node.rombo .cell-flow-text-wrapper {
   width: 82px;
   height: 50px;
+  max-height: 50px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
+.cell-flow-node.rombo.node-size-md {
+  width: 152px !important;
+  height: 104px !important;
+  min-width: 152px !important;
+  min-height: 104px !important;
+}
+.cell-flow-node.rombo.node-size-md .cell-flow-text-wrapper {
+  width: 94px;
+  height: 62px;
+  max-height: 62px;
+}
+
+.cell-flow-node.rombo.node-size-lg {
+  width: 168px !important;
+  height: 118px !important;
+  min-width: 168px !important;
+  min-height: 118px !important;
+}
+.cell-flow-node.rombo.node-size-lg .cell-flow-text-wrapper {
+  width: 106px;
+  height: 74px;
+  max-height: 74px;
+}
+
 .cell-flow-node.elipse {
   border-radius: 9999px !important;
-  width: 122px !important;
-  height: 56px !important;
-  min-width: 122px !important;
+  width: 126px !important;
+  min-width: 126px !important;
   min-height: 56px !important;
+  height: auto !important;
+  max-height: 120px !important;
+  padding: 8px 16px;
 }
 .cell-flow-node.elipse .cell-flow-text-wrapper {
-  width: 98px;
-  height: 44px;
+  width: 100%;
+  min-height: 40px;
+  height: auto;
+  max-height: 104px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3562,15 +3976,19 @@ watch(
 
 .cell-flow-node.paralelogramo {
   clip-path: polygon(12% 0%, 100% 0%, 88% 100%, 0% 100%);
-  width: 132px !important;
-  height: 60px !important;
-  min-width: 132px !important;
+  width: 134px !important;
+  min-width: 134px !important;
   min-height: 60px !important;
+  height: auto !important;
+  max-height: 160px !important;
   border-radius: 0 !important;
+  padding: 8px 20px;
 }
 .cell-flow-node.paralelogramo .cell-flow-text-wrapper {
-  width: 96px;
-  height: 48px;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  max-height: 144px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3583,28 +4001,59 @@ watch(
   min-width: 124px !important;
   min-height: 88px !important;
   border-radius: 0 !important;
+  padding: 30px 0 6px;
 }
 .cell-flow-node.triangulo .cell-flow-text-wrapper {
-  padding-top: 30px;
   width: 82px;
-  height: 82px;
+  height: 52px;
+  max-height: 52px;
   display: flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
 }
 
+.cell-flow-node.triangulo.node-size-md {
+  width: 146px !important;
+  height: 106px !important;
+  min-width: 146px !important;
+  min-height: 106px !important;
+  padding: 36px 0 6px;
+}
+.cell-flow-node.triangulo.node-size-md .cell-flow-text-wrapper {
+  width: 96px;
+  height: 64px;
+  max-height: 64px;
+}
+
+.cell-flow-node.triangulo.node-size-lg {
+  width: 162px !important;
+  height: 120px !important;
+  min-width: 162px !important;
+  min-height: 120px !important;
+  padding: 42px 0 8px;
+}
+.cell-flow-node.triangulo.node-size-lg .cell-flow-text-wrapper {
+  width: 108px;
+  height: 70px;
+  max-height: 70px;
+}
+
 .cell-flow-node.hexagono {
   clip-path: polygon(16% 0%, 84% 0%, 100% 50%, 84% 100%, 16% 100%, 0% 50%);
-  width: 128px !important;
-  height: 64px !important;
-  min-width: 128px !important;
+  width: 130px !important;
+  min-width: 130px !important;
   min-height: 64px !important;
+  height: auto !important;
+  max-height: 160px !important;
   border-radius: 0 !important;
+  padding: 8px 22px;
 }
 .cell-flow-node.hexagono .cell-flow-text-wrapper {
-  width: 88px;
-  height: 52px;
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  max-height: 144px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3612,14 +4061,28 @@ watch(
 
 .cell-flow-text-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
-  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: inherit;
   align-items: center;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.cell-flow-text-grid::-webkit-scrollbar {
+  display: none;
 }
 
 .cell-flow-text-mirror,
 .cell-flow-textarea {
   grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   font-size: 0.6rem;
   line-height: 1.15;
   font-weight: 700;
@@ -3627,6 +4090,7 @@ watch(
   padding: 2px;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   word-break: normal;
   font-family: inherit;
   box-sizing: border-box;
@@ -3851,11 +4315,14 @@ watch(
 }
 
 .condicion-node-label {
+  width: 100%;
+  min-width: 0;
   font-size: 0.6rem;
   line-height: 1.15;
   color: #fff;
   text-align: center;
   overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   word-break: normal;
   max-width: 100%;
   overflow: hidden;
