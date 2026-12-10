@@ -16,15 +16,11 @@ import { useAllClasesMofStore } from "@/stores/clases_mof";
 
 // --- PLUGINS & UTILS ---
 import {
-  formatDateForDisplay,
   getPesoReal,
-  getSafeId,
   isStaffNode,
   getClaseNombre,
   getNivelNombre,
   getTipoNombre,
-  getRelacionNombre,
-  getClaseColor,
   highlightText,
   isUnidadOficial
 } from "@/utils/mofHelpers";
@@ -74,9 +70,7 @@ const activePanels = ref(0); // Abre por defecto el panel de filtros
 // --- HELPER WRAPPERS ---
 const resolveNivel = (val) => getNivelNombre(val, nivelesStore.niveles);
 const resolveTipo = (val) => getTipoNombre(val, tiposStore.tipos);
-const resolveRelacion = (val) => getRelacionNombre(val, relacionesStore.relaciones);
 const resolveClase = (val) => getClaseNombre(val, clasesStore.clases);
-const resolveClaseColor = (val) => getClaseColor(val, clasesStore.clases);
 
 const checkOficial = (u) => isUnidadOficial(u, clasesStore.clases);
 
@@ -528,7 +522,7 @@ async function showNodeDetails(nodeId) {
         cargos_detalle: Array.isArray(personal) ? personal : [],
       };
     }
-  } catch (e) {
+  } catch {
     snackbarText.value = "Error al cargar detalles";
     snackbarColor.value = "error";
   } finally {
@@ -555,7 +549,7 @@ async function verDependencias(id) {
       snackbarColor.value = "info";
       snackbar.value = true;
     }
-  } catch (e) {
+  } catch {
     snackbarText.value = "Error al cargar dependencias";
     snackbarColor.value = "error";
   }
@@ -607,7 +601,6 @@ const updateGraph = () => {
 
       let finalColor = u.color || (isStaff ? "#FF9800" : "#1976D2");
 
-      let isMatch = true;
       let matchNivel = true,
         matchTipo = true,
         matchClase = true,
@@ -661,7 +654,7 @@ const updateGraph = () => {
       }
       if (activeRelacionId) matchRel = String(u.relacion) === activeRelacionId;
 
-      isMatch =
+      const isMatch =
         matchSearch && matchNivel && matchTipo && matchClase && matchRel;
 
       if (isDepMode) {

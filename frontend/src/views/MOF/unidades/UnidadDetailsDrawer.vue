@@ -1,7 +1,5 @@
 <script setup>
-import { formatDateForDisplay } from "@/utils/mofHelpers";
-
-const props = defineProps({
+defineProps({
   modelValue: Boolean,
   detailData: Object,
   loading: Boolean,

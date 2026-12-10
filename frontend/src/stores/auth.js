@@ -77,11 +77,12 @@ export const useAuthStore = defineStore("auth", () => {
         { timeout: AUTH_TIMEOUT_MS },
       );
     } catch (err) {
-      if (err.response?.status === 401) throw new Error(MSG_BAD_CREDENTIALS);
-      if (err.response?.status === 429) {
-        throw new Error("Demasiados intentos. Espere un momento y vuelva a intentarlo.");
+      const status = err.response?.status;
+      if (status === 401) throw new Error(MSG_BAD_CREDENTIALS, { cause: err });
+      if (status === 429) {
+        throw new Error("Demasiados intentos. Espere un momento y vuelva a intentarlo.", { cause: err });
       }
-      throw new Error(MSG_SERVER_DOWN);
+      throw new Error(MSG_SERVER_DOWN, { cause: err });
     }
     applySession(response.data);
     return true;
