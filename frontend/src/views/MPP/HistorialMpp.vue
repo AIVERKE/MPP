@@ -1043,9 +1043,16 @@
                               "
                               class="preview-node d-flex align-center justify-center text-center pa-3 mx-auto"
                               :data-row-nro="row.nro"
-                              :class="
-                                getActionVisuals(row.accionId).codigoFigura
+                              :title="
+                                row.texto_figura || row.tarea || 'Sin texto'
                               "
+                              :class="[
+                                getActionVisuals(row.accionId).codigoFigura,
+                                getNodeSizeClass(
+                                  row.texto_figura || row.tarea,
+                                  getActionVisuals(row.accionId).codigoFigura,
+                                ),
+                              ]"
                               :style="{
                                 backgroundColor: getActionVisuals(row.accionId)
                                   .colorHex,
@@ -1386,6 +1393,22 @@ const calculateConnections = () => {
 
 const getActionVisuals = (accionId) =>
   resolveActionVisuals(mppStore.acciones, accionId);
+
+const getNodeSizeClass = (text, codigoFigura) => {
+  if (!["circulo", "rombo", "triangulo"].includes(codigoFigura)) return "";
+  const raw = String(text || "").trim();
+  if (!raw) return "";
+  const lineBreaks = (raw.match(/\n/g) || []).length;
+  const effectiveLen = raw.length + lineBreaks * 12;
+  if (codigoFigura === "circulo") {
+    if (effectiveLen > 45) return "node-size-lg";
+    if (effectiveLen > 16) return "node-size-md";
+    return "";
+  }
+  if (effectiveLen > 55) return "node-size-lg";
+  if (effectiveLen > 24) return "node-size-md";
+  return "";
+};
 
 // --- GESTIÓN DE ABRIR Y SELECCIÓN EN EL DRAWER ---
 const openDetailsDrawer = async (procId) => {
@@ -2100,7 +2123,9 @@ onUnmounted(() => {
 
 .preview-node {
   min-width: 130px;
+  max-width: 170px;
   min-height: 50px;
+  max-height: 180px;
   color: white;
   transition: all 0.3s ease;
   box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
@@ -2109,13 +2134,22 @@ onUnmounted(() => {
   justify-content: center;
   position: relative;
   border-radius: 6px;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .preview-text {
+  display: block;
+  width: 100%;
+  min-width: 0;
   font-size: 0.65rem;
   line-height: 1.1;
-  max-width: 85%;
-  word-break: break-word;
+  max-width: 90%;
+  max-height: 100%;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+  word-break: normal;
   color: white;
 }
 
@@ -2133,6 +2167,18 @@ onUnmounted(() => {
   min-height: 80px !important;
   border: 2px solid rgba(255, 255, 255, 0.2);
 }
+.circulo.node-size-md {
+  width: 108px !important;
+  height: 108px !important;
+  min-width: 108px !important;
+  min-height: 108px !important;
+}
+.circulo.node-size-lg {
+  width: 136px !important;
+  height: 136px !important;
+  min-width: 136px !important;
+  min-height: 136px !important;
+}
 
 .rombo {
   transform: rotate(45deg);
@@ -2143,6 +2189,22 @@ onUnmounted(() => {
   border-radius: 0 !important;
   border: 2px solid rgba(255, 255, 255, 0.2);
 }
+.rombo.node-size-md {
+  width: 96px !important;
+  height: 96px !important;
+  min-width: 96px !important;
+  min-height: 96px !important;
+  margin-top: 14px !important;
+  margin-bottom: 14px !important;
+}
+.rombo.node-size-lg {
+  width: 114px !important;
+  height: 114px !important;
+  min-width: 114px !important;
+  min-height: 114px !important;
+  margin-top: 20px !important;
+  margin-bottom: 20px !important;
+}
 .rombo .preview-text {
   transform: rotate(-45deg);
 }
@@ -2151,6 +2213,7 @@ onUnmounted(() => {
   border-radius: 9999px !important;
   min-width: 130px;
   min-height: 50px;
+  max-height: 130px;
   border: 2px solid rgba(255, 255, 255, 0.2);
 }
 
@@ -2172,13 +2235,29 @@ onUnmounted(() => {
   border-radius: 0 !important;
   padding-top: 25px !important;
 }
+.triangulo.node-size-md {
+  width: 120px !important;
+  height: 104px !important;
+  min-width: 120px !important;
+  min-height: 104px !important;
+  padding-top: 34px !important;
+}
+.triangulo.node-size-lg {
+  width: 148px !important;
+  height: 126px !important;
+  min-width: 148px !important;
+  min-height: 126px !important;
+  padding-top: 42px !important;
+}
 
 .hexagono {
   clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-  width: 110px !important;
-  height: 70px !important;
-  min-width: 110px !important;
+  width: 120px !important;
+  min-width: 120px !important;
   min-height: 70px !important;
+  height: auto !important;
+  max-height: 170px !important;
+  padding: 10px 26px !important;
   border-radius: 0 !important;
 }
 
