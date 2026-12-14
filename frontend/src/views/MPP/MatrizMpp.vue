@@ -16,8 +16,11 @@ import FiguraShapePreview from "@/components/mpp/FiguraShapePreview.vue";
 import { rules } from "@/utils/rules";
 import {
   MATRIX_FIELDS_TO_WATCH,
+  cloneFieldValue,
   createEmptyRow,
+  nuevoRequisito,
   rowIsEmpty,
+  snapshotValue,
 } from "@/utils/matrizRow";
 import { useRowAutosave } from "@/composables/useRowAutosave";
 import { toPng } from "html-to-image";
@@ -256,7 +259,9 @@ let lastHistoryEditAt = 0;
 const cloneMatrixSnapshot = (list) =>
   list.map((row) => ({
     id: row.id,
-    ...Object.fromEntries(MATRIX_FIELDS_TO_WATCH.map((f) => [f, row[f]])),
+    ...Object.fromEntries(
+      MATRIX_FIELDS_TO_WATCH.map((f) => [f, cloneFieldValue(f, row[f])]),
+    ),
   }));
 
 const captureCurrentSnapshot = () => cloneMatrixSnapshot(rows.value);
@@ -283,7 +288,7 @@ const recordHistoryChange = (oldRows, newRows) => {
         break;
       }
       for (const f of MATRIX_FIELDS_TO_WATCH) {
-        if (nr[f] !== or[f]) {
+        if (snapshotValue(f, nr[f]) !== snapshotValue(f, or[f])) {
           changedKeys.push(`${nr.id}:${f}`);
         }
       }
@@ -350,7 +355,7 @@ const applyHistorySnapshot = (targetSnapshot) => {
     const existing = currentById.get(snap.id);
     if (existing) {
       MATRIX_FIELDS_TO_WATCH.forEach((f) => {
-        existing[f] = snap[f];
+        existing[f] = cloneFieldValue(f, snap[f]);
       });
       return existing;
     }
@@ -358,7 +363,9 @@ const applyHistorySnapshot = (targetSnapshot) => {
     return {
       ...createEmptyRow(snap.nro),
       id: snap.id,
-      ...Object.fromEntries(MATRIX_FIELDS_TO_WATCH.map((f) => [f, snap[f]])),
+      ...Object.fromEntries(
+        MATRIX_FIELDS_TO_WATCH.map((f) => [f, cloneFieldValue(f, snap[f])]),
+      ),
     };
   });
 
@@ -464,20 +471,75 @@ const handleCellClick = (row, cargo) => {
 };
 
 // Función para que el textarea nativo crezca solo
-const adjustHeight = (e) => {
-  const el = e.target;
+const minTextareaHeight = (el) =>
+  el.classList.contains("requisito-textarea") ? 24 : 36;
+
+const resizeTextarea = (el) => {
   el.style.height = "auto";
-  el.style.height = Math.max(el.scrollHeight, 36) + "px";
+  el.style.height = Math.max(el.scrollHeight, minTextareaHeight(el)) + "px";
 };
+
+const adjustHeight = (e) => resizeTextarea(e.target);
 
 const autoResizeAllTextareas = () => {
   nextTick(() => {
-    const textareas = document.querySelectorAll(".cell-textarea");
-    textareas.forEach((el) => {
-      el.style.height = "auto";
-      el.style.height = Math.max(el.scrollHeight, 36) + "px";
-    });
+    document.querySelectorAll(".cell-textarea").forEach(resizeTextarea);
   });
+};
+
+// --- REQUISITOS: lista de ítems dentro de la celda ---
+// Cada acción reemplaza el array: el autoguardado y el historial comparan su texto.
+const focusRequisito = (key) => {
+  nextTick(() => {
+    const el = matrixEditorContainer.value?.querySelector(
+      `[data-req-key="${key}"]`,
+    );
+    if (el) {
+      resizeTextarea(el);
+      el.focus();
+    }
+  });
+};
+
+const agregarRequisito = (row, index = row.requisitos.length) => {
+  if (soloLectura.value) return;
+  const item = nuevoRequisito();
+  const lista = [...row.requisitos];
+  lista.splice(index, 0, item);
+  row.requisitos = lista;
+  focusRequisito(item.key);
+};
+
+const quitarRequisito = (row, index) => {
+  if (soloLectura.value) return;
+  row.requisitos = row.requisitos.filter((_, i) => i !== index);
+};
+
+const moverRequisito = (row, index, delta) => {
+  if (soloLectura.value) return;
+  const destino = index + delta;
+  if (destino < 0 || destino >= row.requisitos.length) return;
+  const lista = [...row.requisitos];
+  [lista[index], lista[destino]] = [lista[destino], lista[index]];
+  row.requisitos = lista;
+  focusRequisito(lista[destino].key);
+};
+
+/** Enter: nuevo requisito debajo. Retroceso en uno vacío: lo quita. */
+const onRequisitoKeydown = (event, row, index) => {
+  if (soloLectura.value) return;
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    agregarRequisito(row, index + 1);
+  } else if (
+    event.key === "Backspace" &&
+    !row.requisitos[index]?.descripcion
+  ) {
+    event.preventDefault();
+    quitarRequisito(row, index);
+    const anterior = row.requisitos[Math.max(index - 1, 0)];
+    if (anterior) focusRequisito(anterior.key);
+  }
 };
 
 // --- CÁLCULO DE COLUMNAS DINÁMICAS (Swimlanes Agrupados por Unidad + Cargo) ---
@@ -2081,14 +2143,66 @@ watch(
                 >
               </div>
             </td>
-            <td>
-              <textarea
-                :readonly="soloLectura"
-                v-model="row.requisitos"
-                class="cell-textarea"
-                placeholder="..."
-                @input="adjustHeight"
-              ></textarea>
+            <td class="requisitos-cell">
+              <ul v-if="row.requisitos.length" class="requisitos-list">
+                <li
+                  v-for="(req, i) in row.requisitos"
+                  :key="req.key"
+                  class="requisito-item"
+                >
+                  <span class="requisito-bullet">•</span>
+                  <textarea
+                    v-model="req.descripcion"
+                    :readonly="soloLectura"
+                    :data-req-key="req.key"
+                    rows="1"
+                    class="cell-textarea requisito-textarea"
+                    placeholder="Requisito..."
+                    @input="adjustHeight"
+                    @keydown="onRequisitoKeydown($event, row, i)"
+                  ></textarea>
+                  <div v-if="!soloLectura" class="requisito-actions">
+                    <button
+                      type="button"
+                      class="requisito-btn"
+                      title="Subir"
+                      :disabled="i === 0"
+                      @click="moverRequisito(row, i, -1)"
+                    >
+                      <v-icon size="12">mdi-chevron-up</v-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="requisito-btn"
+                      title="Bajar"
+                      :disabled="i === row.requisitos.length - 1"
+                      @click="moverRequisito(row, i, 1)"
+                    >
+                      <v-icon size="12">mdi-chevron-down</v-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="requisito-btn requisito-btn--danger"
+                      title="Quitar requisito"
+                      @click="quitarRequisito(row, i)"
+                    >
+                      <v-icon size="12">mdi-close</v-icon>
+                    </button>
+                  </div>
+                </li>
+              </ul>
+              <span
+                v-else-if="soloLectura"
+                class="requisitos-empty"
+              >—</span>
+              <button
+                v-if="!soloLectura"
+                type="button"
+                class="requisito-add"
+                @click="agregarRequisito(row)"
+              >
+                <v-icon size="12">mdi-plus</v-icon> Agregar requisito
+              </button>
             </td>
             <td class="bg-grey-lighten-4">
               <textarea
@@ -3264,6 +3378,85 @@ watch(
 .cell-textarea:focus {
   background: #fff;
   box-shadow: inset 0 0 0 1.5px var(--mof-turquesa);
+}
+
+.requisitos-cell {
+  vertical-align: top;
+  min-width: 160px;
+}
+.requisitos-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0 0;
+}
+.requisito-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  border-bottom: 1px dashed #e2e8f0;
+}
+.requisito-bullet {
+  font-size: 0.75rem;
+  line-height: 24px;
+  padding-left: 4px;
+  color: var(--mof-turquesa);
+}
+.requisito-textarea {
+  min-height: 24px;
+  padding: 4px 4px;
+}
+.requisito-actions {
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.requisito-item:hover .requisito-actions,
+.requisito-item:focus-within .requisito-actions {
+  opacity: 1;
+}
+.requisito-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 12px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.requisito-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.requisito-btn:not(:disabled):hover {
+  color: var(--mof-turquesa);
+}
+.requisito-btn--danger:hover {
+  color: #dc2626 !important;
+}
+.requisito-add {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  padding: 3px 8px;
+  border: none;
+  background: transparent;
+  font-size: 0.68rem;
+  color: #64748b;
+  cursor: pointer;
+}
+.requisito-add:hover {
+  color: var(--mof-turquesa);
+  background: #f1f5f9;
+}
+.requisitos-empty {
+  display: block;
+  padding: 6px 8px;
+  font-size: 0.75rem;
+  color: #94a3b8;
 }
 
 .cell-input-number {

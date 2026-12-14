@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsInt,
   IsNumber,
   IsOptional,
@@ -51,12 +52,6 @@ export class FilaMatrizIdsDto {
   @IsOptional()
   @IsInt()
   @Min(1)
-  requisito?: number | null;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsInt()
-  @Min(1)
   solicitante?: number | null;
 
   @ApiPropertyOptional()
@@ -64,6 +59,19 @@ export class FilaMatrizIdsDto {
   @IsInt()
   @Min(1)
   referencia?: number | null;
+}
+
+/** Un requisito (entrada) de la fila; sin `id` se crea. */
+export class RequisitoFilaDto {
+  @ApiPropertyOptional({ description: 'Id del requisito ya guardado' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  id?: number | null;
+
+  @ApiProperty({ example: 'Solicitud firmada' })
+  @IsString()
+  descripcion: string;
 }
 
 /**
@@ -140,10 +148,16 @@ export class GuardarFilaMatrizDto {
   @IsString()
   control?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    type: [RequisitoFilaDto],
+    description:
+      'Lista completa y ordenada de requisitos de la fila: los que falten se borran; [] los borra todos',
+  })
   @IsOptional()
-  @IsString()
-  requisitos?: string;
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RequisitoFilaDto)
+  requisitos?: RequisitoFilaDto[];
 
   @ApiPropertyOptional()
   @IsOptional()

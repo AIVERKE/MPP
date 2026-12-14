@@ -1,5 +1,5 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString } from 'class-validator';
+import { IsInt, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateRequisitosDto {
   @ApiProperty({
@@ -26,6 +26,16 @@ export class CreateRequisitosDto {
   @IsOptional()
   @IsString()
   tipo_entrada?: string;
+
+  @ApiProperty({
+    description: 'Posición del requisito dentro de su fila de la matriz',
+    example: 0,
+    required: false,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  orden?: number;
 }
 
 export class UpdateRequisitosDto extends PartialType(CreateRequisitosDto) {}

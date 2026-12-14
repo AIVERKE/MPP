@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { createEmptyRow, rowIsEmpty } from "./matrizRow";
+import {
+  cloneFieldValue,
+  createEmptyRow,
+  nuevoRequisito,
+  rowIsEmpty,
+  snapshotValue,
+} from "./matrizRow";
 
 describe("createEmptyRow", () => {
   it("genera ids distintos aunque se creen en el mismo milisegundo", () => {
@@ -26,12 +32,21 @@ describe("createEmptyRow", () => {
 });
 
 describe("rowIsEmpty", () => {
-  it.each(["actividad", "tarea", "riesgo", "control", "requisitos"])(
+  it.each(["actividad", "tarea", "riesgo", "control"])(
     "una fila con %s no está vacía",
     (campo) => {
       expect(rowIsEmpty({ ...createEmptyRow(), [campo]: "x" })).toBe(false);
     },
   );
+
+  it("solo cuentan los requisitos con texto", () => {
+    expect(
+      rowIsEmpty({ ...createEmptyRow(), requisitos: [nuevoRequisito("  ")] }),
+    ).toBe(true);
+    expect(
+      rowIsEmpty({ ...createEmptyRow(), requisitos: [nuevoRequisito("DNI")] }),
+    ).toBe(false);
+  });
 
   it("una fila con figura o responsable no está vacía", () => {
     expect(rowIsEmpty({ ...createEmptyRow(), accionId: 2 })).toBe(false);
@@ -42,5 +57,35 @@ describe("rowIsEmpty", () => {
     expect(
       rowIsEmpty({ ...createEmptyRow(), referencia: "x", salida: "y", plazo: 3 }),
     ).toBe(true);
+  });
+});
+
+describe("requisitos como lista", () => {
+  it("cada requisito tiene una key local distinta", () => {
+    const a = nuevoRequisito("A");
+    const b = nuevoRequisito("B", 9);
+    expect(a.key).not.toBe(b.key);
+    expect(a.id).toBeNull();
+    expect(b.id).toBe(9);
+  });
+
+  it("el snapshot compara texto y orden, no ids", () => {
+    const lista = [nuevoRequisito("A"), nuevoRequisito("B")];
+    const antes = snapshotValue("requisitos", lista);
+    lista[0].id = 5; // asignar ids al guardar no es un cambio
+    expect(snapshotValue("requisitos", lista)).toBe(antes);
+    lista[1].descripcion = "B2";
+    expect(snapshotValue("requisitos", lista)).not.toBe(antes);
+    expect(snapshotValue("requisitos", [lista[1], lista[0]])).not.toBe(
+      snapshotValue("requisitos", lista),
+    );
+    expect(snapshotValue("actividad", "x")).toBe("x");
+  });
+
+  it("clonar para el historial copia los ítems", () => {
+    const lista = [nuevoRequisito("A")];
+    const copia = cloneFieldValue("requisitos", lista);
+    copia[0].descripcion = "Z";
+    expect(lista[0].descripcion).toBe("A");
   });
 });

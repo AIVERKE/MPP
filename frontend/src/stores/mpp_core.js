@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import http, { apiErrorMessage } from "@/api/http";
 import { API_URL } from "@/config/env";
+import { nuevoRequisito } from "@/utils/matrizRow";
 
 export const useMppCoreStore = defineStore("mpp_core", () => {
     const unidades = ref([]);
@@ -333,9 +334,14 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
     const deleteCondicion = (id) => http.delete(`${BASE_URL_FLUX}/condiciones/${id}`);
 
     /** Cuerpo de PUT /flujo/procedimientos/:id/filas a partir de una fila del editor. */
+    /** Requisitos con texto, en orden (los vacíos no se guardan). */
+    const requisitosConTexto = (row) => (row.requisitos || []).filter((r) => r.descripcion?.trim());
+
     const matrixRowPayload = (row) => {
         const ids = Object.fromEntries(
-            Object.entries(row.savedIds || {}).filter(([, v]) => v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])
+            Object.entries(row.savedIds || {})
+                .filter(([k, v]) => k !== "requisitos" && v != null && !Number.isNaN(Number(v)))
+                .map(([k, v]) => [k, Number(v)])
         );
         return {
             ids,
@@ -350,7 +356,10 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
             id_unidad_responsable: row.responsableUnidadId ? Number(row.responsableUnidadId) : null,
             riesgo: row.riesgo || "",
             control: row.control || "",
-            requisitos: row.requisitos || "",
+            requisitos: requisitosConTexto(row).map((r) => ({
+                ...(r.id ? { id: Number(r.id) } : {}),
+                descripcion: r.descripcion,
+            })),
             solicitante: row.solicitante || "",
             referencia: row.referencia || "",
         };
@@ -358,11 +367,18 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
 
     /** Guarda una fila completa en una sola transacción y devuelve sus ids. */
     const saveMatrixRow = async (row, procedimientoId) => {
+        // Los mismos objetos enviados reciben su id, aunque la lista haya
+        // cambiado mientras se guardaba.
+        const enviados = requisitosConTexto(row);
         const res = await http.put(
             `${BASE_URL_FLUX}/procedimientos/${Number(procedimientoId)}/filas`,
             matrixRowPayload(row),
         );
-        return res.data;
+        const { requisitos: idsRequisitos = [], ...savedIds } = res.data || {};
+        enviados.forEach((r, i) => {
+            if (idsRequisitos[i] != null) r.id = idsRequisitos[i];
+        });
+        return savedIds;
     };
 
     /** Filas del editor a partir de GET /flujo/procedimientos/:id/matriz. */
@@ -374,7 +390,7 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
             return filas.map((f) => ({
                 id: `db-${f.id_operaciones}`,
                 nro: f.orden || 1,
-                requisitos: f.requisito?.descripcion || "",
+                requisitos: (f.requisitos || []).map((r) => nuevoRequisito(r.descripcion || "", r.id_requisitos)),
                 actividad: f.actividad?.descripcion || "",
                 tarea: f.tarea?.descripcion || "",
                 texto_figura: f.tarea?.texto_figura || f.tarea?.descripcion || "",
@@ -388,7 +404,7 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
                 responsableCargoId: f.responsable?.id_cargo || null,
                 responsableUnidadId: f.responsable?.id_unidad || null,
                 status: "idle",
-                savedIds: { ...f.ids },
+                savedIds: Object.fromEntries(Object.entries(f.ids || {}).filter(([k]) => k !== "requisitos")),
             })).sort((a, b) => a.nro - b.nro);
         } finally {
             loading.value = false;

@@ -26,6 +26,10 @@ export class Requisitos {
   @Column({ nullable: true })
   tipo_entrada: string;
 
+  /** Posición del requisito dentro de la celda de su fila (0, 1, 2…). */
+  @Column({ type: 'int', default: 0 })
+  orden: number;
+
   @ManyToOne(() => Operacion)
   @JoinColumn({ name: 'id_operacion' })
   operacion: Operacion;

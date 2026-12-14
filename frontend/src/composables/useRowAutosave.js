@@ -1,5 +1,5 @@
 import { ref, watch } from "vue";
-import { MATRIX_FIELDS_TO_WATCH } from "@/utils/matrizRow";
+import { MATRIX_FIELDS_TO_WATCH, snapshotValue } from "@/utils/matrizRow";
 
 export const MSG_FILAS_SIN_GUARDAR =
   "Hay filas que no se pudieron guardar (marcadas en rojo). Si sale ahora, se perderán esos cambios. ¿Salir igualmente?";
@@ -160,7 +160,9 @@ export function useRowAutosave({
     () =>
       rows.value.map((row) => ({
         id: row.id,
-        ...Object.fromEntries(MATRIX_FIELDS_TO_WATCH.map((f) => [f, row[f]])),
+        ...Object.fromEntries(
+          MATRIX_FIELDS_TO_WATCH.map((f) => [f, snapshotValue(f, row[f])]),
+        ),
       })),
     (newRows, oldRows) => {
       if (isPaused() || isReadOnly()) return;

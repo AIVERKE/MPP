@@ -927,7 +927,12 @@
                         {{ row.nro }}
                       </td>
                       <td class="text-caption text-slate-600">
-                        {{ row.requisitos }}
+                        <ul v-if="row.requisitos.length" class="pl-3 ma-0">
+                          <li v-for="(req, i) in row.requisitos" :key="i">
+                            {{ req }}
+                          </li>
+                        </ul>
+                        <span v-else>-</span>
                       </td>
                       <td class="text-caption font-weight-bold text-slate-800">
                         {{ row.actividad }}
@@ -1288,7 +1293,7 @@ const loadProcedureFlow = async (procId) => {
         : null;
       return {
         nro: f.nro,
-        requisitos: f.requisitos || "-",
+        requisitos: (f.requisitos || []).map((r) => r.descripcion).filter(Boolean),
         actividad: f.actividad || "-",
         tarea: f.tarea || "-",
         responsableCargo: f.responsableCargoId
