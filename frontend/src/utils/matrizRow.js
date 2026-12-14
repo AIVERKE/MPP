@@ -21,6 +21,31 @@ export const MATRIX_FIELDS_TO_WATCH = [
 ];
 
 let secuencia = 0;
+let secuenciaRequisito = 0;
+
+/**
+ * Un requisito (entrada) de la celda. `key` es local (para v-for); `id` es el
+ * del servidor, null hasta que se guarda.
+ */
+export const nuevoRequisito = (descripcion = "", id = null) => ({
+  key: `req-${++secuenciaRequisito}`,
+  id,
+  descripcion,
+});
+
+/**
+ * Valor comparable de un campo vigilado. Los requisitos son un array que se
+ * edita in situ: se compara su texto en orden (no los ids, que se asignan al
+ * guardar y no deben disparar otro guardado).
+ */
+export const snapshotValue = (field, value) =>
+  field === "requisitos"
+    ? JSON.stringify((value || []).map((r) => r.descripcion ?? ""))
+    : value;
+
+/** Copia de un campo vigilado para el historial deshacer/rehacer. */
+export const cloneFieldValue = (field, value) =>
+  field === "requisitos" ? (value || []).map((r) => ({ ...r })) : value;
 
 /**
  * Id local de una fila aún no guardada. La cola de autoguardado va indexada
@@ -32,7 +57,7 @@ const nuevoIdLocal = () => `${Date.now()}-${++secuencia}`;
 export const createEmptyRow = (nro = 1) => ({
   id: nuevoIdLocal(),
   nro,
-  requisitos: "",
+  requisitos: [],
   actividad: "",
   tarea: "",
   texto_figura: "",
@@ -53,7 +78,6 @@ export const createEmptyRow = (nro = 1) => ({
     responsable: null,
     riesgo: null,
     control: null,
-    requisito: null,
   },
 });
 
@@ -65,4 +89,4 @@ export const rowIsEmpty = (row) =>
   !row.responsableCargoId &&
   !row.riesgo &&
   !row.control &&
-  !row.requisitos;
+  !(row.requisitos || []).some((r) => r.descripcion?.trim());
