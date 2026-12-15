@@ -1,18 +1,40 @@
 import { BadRequestException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { FlujoMatrizService } from './flujo-matriz.service';
+import {
+  FlujoMatrizService,
+  LISTA_REQUISITOS,
+  LISTA_SALIDAS,
+  ListaFila,
+} from './flujo-matriz.service';
 import { AuditoriaService } from '../versiones/auditoria.service';
 import { FlujoService } from './flujo.service';
 import { ProcedimientoAccesoService } from '../procesos/acceso/procedimiento-acceso.service';
 import { Requisitos } from '../recursos/entities/requisitos.entity';
-import { RequisitoFilaDto } from './dto/fila-matriz.dto';
+import { DocumentoSalida } from './entities/documento-salida.entity';
+import { ItemListaFilaDto } from './dto/fila-matriz.dto';
 
 type Sincronizar = (
   m: EntityManager,
   opId: number,
-  lista: RequisitoFilaDto[] | undefined,
+  lista: ItemListaFilaDto[] | undefined,
   idUsuario?: number,
 ) => Promise<number[]>;
+
+type SincronizarLista = (
+  m: EntityManager,
+  cfg: ListaFila<Requisitos> | ListaFila<DocumentoSalida>,
+  opId: number,
+  lista: ItemListaFilaDto[] | undefined,
+  idUsuario?: number,
+) => Promise<number[]>;
+
+const sal = (id: number, descripcion: string, orden: number) =>
+  ({
+    id_documento_salida: id,
+    id_operacion: 7,
+    descripcion,
+    orden,
+  }) as DocumentoSalida;
 
 const req = (
   id: number,
@@ -39,6 +61,7 @@ describe('FlujoMatrizService · requisitos de la fila', () => {
     getRepository: jest.Mock;
   };
   let sincronizar: Sincronizar;
+  let sincronizarSalidas: Sincronizar;
   let siguienteId: number;
 
   beforeEach(() => {
@@ -46,11 +69,16 @@ describe('FlujoMatrizService · requisitos de la fila', () => {
     auditoria = { registrarCambio: jest.fn() };
     repo = {
       create: jest.fn((d: object) => ({ ...d })),
-      save: jest.fn((r: Partial<Requisitos>) =>
-        Promise.resolve({
-          ...r,
-          id_requisitos: r.id_requisitos ?? siguienteId++,
-        }),
+      // Requisitos llevan tipo_entrada; documentos de salida no.
+      save: jest.fn((r: Partial<Requisitos> & Partial<DocumentoSalida>) =>
+        Promise.resolve(
+          'tipo_entrada' in r
+            ? { ...r, id_requisitos: r.id_requisitos ?? siguienteId++ }
+            : {
+                ...r,
+                id_documento_salida: r.id_documento_salida ?? siguienteId++,
+              },
+        ),
       ),
     };
     manager = {
@@ -65,9 +93,13 @@ describe('FlujoMatrizService · requisitos de la fila', () => {
       {} as FlujoService,
       {} as ProcedimientoAccesoService,
     );
-    sincronizar = (
-      service as unknown as { sincronizarRequisitos: Sincronizar }
-    ).sincronizarRequisitos.bind(service);
+    const sincronizarLista = (
+      service as unknown as { sincronizarLista: SincronizarLista }
+    ).sincronizarLista.bind(service);
+    sincronizar = (mm, op, lista, u) =>
+      sincronizarLista(mm, LISTA_REQUISITOS, op, lista, u);
+    sincronizarSalidas = (mm, op, lista, u) =>
+      sincronizarLista(mm, LISTA_SALIDAS, op, lista, u);
   });
 
   const m = () => manager as unknown as EntityManager;
@@ -154,5 +186,64 @@ describe('FlujoMatrizService · requisitos de la fila', () => {
         { id: 1, descripcion: 'B' },
       ]),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  describe('documentos de salida', () => {
+    it('lista ausente: devuelve los ids actuales sin tocar nada', async () => {
+      manager.find.mockResolvedValue([sal(1, 'Acta', 0), sal(2, 'Informe', 1)]);
+      await expect(sincronizarSalidas(m(), 7, undefined)).resolves.toEqual([
+        1, 2,
+      ]);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('crea, reordena y borra los que ya no están', async () => {
+      manager.find.mockResolvedValue([
+        sal(1, 'Acta', 0),
+        sal(2, 'Informe', 1),
+        sal(3, 'Nota', 2),
+      ]);
+      const ids = await sincronizarSalidas(m(), 7, [
+        { id: 2, descripcion: 'Informe' },
+        { descripcion: 'Resolución' },
+        { id: 1, descripcion: 'Acta' },
+      ]);
+      expect(ids).toEqual([2, 100, 1]);
+      const guardados = repo.save.mock.calls.map(
+        ([d]: [DocumentoSalida & { tipo_entrada?: string }]) => [
+          d.id_documento_salida,
+          d.descripcion,
+          d.orden,
+          d.tipo_entrada,
+        ],
+      );
+      expect(guardados).toEqual([
+        [2, 'Informe', 0, undefined],
+        [undefined, 'Resolución', 1, undefined],
+        [1, 'Acta', 2, undefined],
+      ]);
+      expect(manager.softDelete).toHaveBeenCalledWith(DocumentoSalida, 3);
+      expect(auditoria.registrarCambio).toHaveBeenCalledWith(
+        'DocumentoSalida',
+        100,
+        'CREATE',
+        {},
+        expect.anything(),
+        undefined,
+        undefined,
+        expect.anything(),
+      );
+    });
+
+    it('rechaza un documento de otra fila', async () => {
+      manager.find.mockResolvedValue([]);
+      manager.findOne.mockResolvedValue({
+        ...sal(9, 'Ajeno', 0),
+        id_operacion: 8,
+      });
+      await expect(
+        sincronizarSalidas(m(), 7, [{ id: 9, descripcion: 'X' }]),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
   });
 });

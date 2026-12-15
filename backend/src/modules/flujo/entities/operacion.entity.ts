@@ -13,6 +13,7 @@ import {
 import { Procedimiento } from '../../procesos/entities/procedimiento.entity';
 import { OperacionCargo } from './operacion-cargo.entity';
 import { Actividad } from './actividad.entity';
+import { DocumentoSalida } from './documento-salida.entity';
 
 @Index('IDX_Operacion_id_procedimiento', ['id_procedimiento'])
 @Entity('Operacion')
@@ -26,9 +27,6 @@ export class Operacion {
   @Column({ nullable: true })
   orden: number;
 
-  @Column({ type: 'text', nullable: true })
-  salida: string;
-
   @Column({ type: 'float', nullable: true })
   plazo: number;
 
@@ -41,6 +39,10 @@ export class Operacion {
 
   @OneToMany(() => Actividad, (actividad) => actividad.operacion)
   actividades: Actividad[];
+
+  /** Documentos de salida de la operación (lista ordenada). */
+  @OneToMany(() => DocumentoSalida, (doc) => doc.operacion)
+  documentosSalida: DocumentoSalida[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamp' })
   createdAt: Date;

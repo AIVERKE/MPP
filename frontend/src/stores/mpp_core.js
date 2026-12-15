@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import http, { apiErrorMessage } from "@/api/http";
 import { API_URL } from "@/config/env";
-import { nuevoRequisito } from "@/utils/matrizRow";
+import { LIST_FIELDS, nuevoItemLista } from "@/utils/matrizRow";
 
 export const useMppCoreStore = defineStore("mpp_core", () => {
     const unidades = ref([]);
@@ -333,20 +333,31 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
     const updateCondicion = (id, data) => http.patch(`${BASE_URL_FLUX}/condiciones/${id}`, data);
     const deleteCondicion = (id) => http.delete(`${BASE_URL_FLUX}/condiciones/${id}`);
 
-    /** Cuerpo de PUT /flujo/procedimientos/:id/filas a partir de una fila del editor. */
-    /** Requisitos con texto, en orden (los vacíos no se guardan). */
-    const requisitosConTexto = (row) => (row.requisitos || []).filter((r) => r.descripcion?.trim());
+    /** Ítems con texto de una lista de la fila, en orden (los vacíos no se guardan). */
+    const itemsConTexto = (lista) => (lista || []).filter((r) => r.descripcion?.trim());
 
+    /** Lista de la fila tal como la espera la API: [{ id?, descripcion }]. */
+    const itemsPayload = (lista) => itemsConTexto(lista).map((r) => ({
+        ...(r.id ? { id: Number(r.id) } : {}),
+        descripcion: r.descripcion,
+    }));
+
+    /** Ids de la fila sin las listas (sus ids van dentro de cada ítem). */
+    const idsSinListas = (ids) => Object.fromEntries(
+        Object.entries(ids || {}).filter(([k]) => !LIST_FIELDS.has(k)),
+    );
+
+    /** Cuerpo de PUT /flujo/procedimientos/:id/filas a partir de una fila del editor. */
     const matrixRowPayload = (row) => {
         const ids = Object.fromEntries(
-            Object.entries(row.savedIds || {})
-                .filter(([k, v]) => k !== "requisitos" && v != null && !Number.isNaN(Number(v)))
+            Object.entries(idsSinListas(row.savedIds))
+                .filter(([, v]) => v != null && !Number.isNaN(Number(v)))
                 .map(([k, v]) => [k, Number(v)])
         );
         return {
             ids,
             orden: Number(row.nro) || 0,
-            salida: row.salida || "",
+            salidas: itemsPayload(row.salidas),
             plazo: Number(row.plazo || 0),
             actividad: row.actividad || "",
             tarea: (row.tarea || "").trim(),
@@ -356,10 +367,7 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
             id_unidad_responsable: row.responsableUnidadId ? Number(row.responsableUnidadId) : null,
             riesgo: row.riesgo || "",
             control: row.control || "",
-            requisitos: requisitosConTexto(row).map((r) => ({
-                ...(r.id ? { id: Number(r.id) } : {}),
-                descripcion: r.descripcion,
-            })),
+            requisitos: itemsPayload(row.requisitos),
             solicitante: row.solicitante || "",
             referencia: row.referencia || "",
         };
@@ -367,18 +375,24 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
 
     /** Guarda una fila completa en una sola transacción y devuelve sus ids. */
     const saveMatrixRow = async (row, procedimientoId) => {
-        // Los mismos objetos enviados reciben su id, aunque la lista haya
-        // cambiado mientras se guardaba.
-        const enviados = requisitosConTexto(row);
+        // Claves locales de los ítems enviados: reciben su id aunque la lista
+        // haya cambiado (o se hayan reemplazado los objetos) mientras se guardaba.
+        const enviados = Object.fromEntries(
+            [...LIST_FIELDS].map((campo) => [campo, itemsConTexto(row[campo]).map((r) => r.key)]),
+        );
         const res = await http.put(
             `${BASE_URL_FLUX}/procedimientos/${Number(procedimientoId)}/filas`,
             matrixRowPayload(row),
         );
-        const { requisitos: idsRequisitos = [], ...savedIds } = res.data || {};
-        enviados.forEach((r, i) => {
-            if (idsRequisitos[i] != null) r.id = idsRequisitos[i];
-        });
-        return savedIds;
+        const data = res.data || {};
+        for (const campo of LIST_FIELDS) {
+            const idsServidor = data[campo] || [];
+            enviados[campo].forEach((key, i) => {
+                const item = (row[campo] || []).find((r) => r.key === key);
+                if (item && idsServidor[i] != null) item.id = idsServidor[i];
+            });
+        }
+        return idsSinListas(data);
     };
 
     /** Filas del editor a partir de GET /flujo/procedimientos/:id/matriz. */
@@ -390,7 +404,7 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
             return filas.map((f) => ({
                 id: `db-${f.id_operaciones}`,
                 nro: f.orden || 1,
-                requisitos: (f.requisitos || []).map((r) => nuevoRequisito(r.descripcion || "", r.id_requisitos)),
+                requisitos: (f.requisitos || []).map((r) => nuevoItemLista(r.descripcion || "", r.id_requisitos)),
                 actividad: f.actividad?.descripcion || "",
                 tarea: f.tarea?.descripcion || "",
                 texto_figura: f.tarea?.texto_figura || f.tarea?.descripcion || "",
@@ -398,13 +412,13 @@ export const useMppCoreStore = defineStore("mpp_core", () => {
                 solicitante: f.solicitante?.descripcion || "",
                 riesgo: f.riesgo?.descripcion || "",
                 control: f.control?.descripcion || "",
-                salida: f.salida || "",
+                salidas: (f.salidas || []).map((d) => nuevoItemLista(d.descripcion || "", d.id_documento_salida)),
                 plazo: f.plazo || 0,
                 accionId: f.tarea?.id_accion || null,
                 responsableCargoId: f.responsable?.id_cargo || null,
                 responsableUnidadId: f.responsable?.id_unidad || null,
                 status: "idle",
-                savedIds: Object.fromEntries(Object.entries(f.ids || {}).filter(([k]) => k !== "requisitos")),
+                savedIds: idsSinListas(f.ids),
             })).sort((a, b) => a.nro - b.nro);
         } finally {
             loading.value = false;

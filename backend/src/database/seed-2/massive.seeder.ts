@@ -56,6 +56,7 @@ export default class MassiveSeeder implements Seeder {
       'documento_referencia',
       'equipos',
       'Requisitos',
+      'DocumentoSalida',
       'Riesgo',
       'sistema_informacion',
       'Rol',

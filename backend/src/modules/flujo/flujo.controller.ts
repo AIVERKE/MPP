@@ -64,7 +64,7 @@ export class FlujoController {
   @ApiOperation({
     summary: 'Matriz completa de un procedimiento (Consultor: solo publicados)',
     description:
-      'Una fila por operación con su actividad, tarea (y condiciones), responsable, riesgo, control, lista ordenada de requisitos y referencia, más los ids de cada registro.',
+      'Una fila por operación con su actividad, tarea (y condiciones), responsable, riesgo, control, listas ordenadas de requisitos y de documentos de salida, y referencia, más los ids de cada registro.',
   })
   @ApiParam({ name: 'id', description: 'ID del procedimiento' })
   @ApiNotFoundResponse({ description: 'Procedimiento no encontrado.' })
