@@ -8,6 +8,7 @@ import { OperacionCargo } from './entities/operacion-cargo.entity';
 import { Riesgo } from '../recursos/entities/riesgo.entity';
 import { Control } from '../recursos/entities/control.entity';
 import { Requisitos } from '../recursos/entities/requisitos.entity';
+import { DocumentoSalida } from './entities/documento-salida.entity';
 import { DocumentoReferencia } from '../recursos/entities/documento-referencia.entity';
 
 /**
@@ -128,8 +129,8 @@ export async function borrarActividades(
 
 /**
  * Borra las operaciones con todo lo que cuelga de ellas: actividades, tareas,
- * condiciones, responsables, riesgos, controles, requisitos y los documentos
- * de referencia que solo usaban esas operaciones.
+ * condiciones, responsables, riesgos, controles, requisitos, documentos de
+ * salida y los documentos de referencia que solo usaban esas operaciones.
  */
 export async function borrarOperaciones(
   ctx: ContextoCascada,
@@ -174,6 +175,13 @@ export async function borrarOperaciones(
     'Requisitos',
     'id_requisitos',
     await m.find(Requisitos, { where: porOperacion }),
+  );
+  await borrarYAuditar(
+    ctx,
+    DocumentoSalida,
+    'DocumentoSalida',
+    'id_documento_salida',
+    await m.find(DocumentoSalida, { where: porOperacion }),
   );
 
   // Documentos de referencia que ninguna otra operación activa sigue usando.

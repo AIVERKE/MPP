@@ -12,6 +12,7 @@ import { Proceso } from '../../modules/procesos/entities/proceso.entity';
 import { Procedimiento } from '../../modules/procesos/entities/procedimiento.entity';
 import { Actividad } from '../../modules/flujo/entities/actividad.entity';
 import { Operacion } from '../../modules/flujo/entities/operacion.entity';
+import { DocumentoSalida } from '../../modules/flujo/entities/documento-salida.entity';
 import { Accion } from '../../modules/flujo/entities/accion.entity';
 import { Figura } from '../../modules/flujo/entities/figura.entity';
 import { Tarea } from '../../modules/flujo/entities/tarea.entity';
@@ -341,56 +342,65 @@ export default class InitialSeeder implements Seeder {
     const operacionRepo = dataSource.getRepository(Operacion);
     const operaciones = await operacionRepo.save([
       {
-        salida: 'Revisión de Código',
         orden: 1,
         procedimiento: procedimientos[0],
       },
       {
-        salida: 'Preparación de Sala',
         orden: 1,
         procedimiento: procedimientos[1],
       },
       {
-        salida: 'Revisión de Documentos',
         orden: 1,
         procedimiento: procedimientos[2],
       },
       {
-        salida: 'Diagnóstico Inicial',
         orden: 1,
         procedimiento: procedimientos[3],
       },
       {
-        salida: 'Taller de Lluvia de Ideas',
         orden: 1,
         procedimiento: procedimientos[4],
       },
       {
-        salida: 'Búsqueda de Proveedores',
         orden: 1,
         procedimiento: procedimientos[5],
       },
       {
-        salida: 'Clasificación de Normas',
         orden: 1,
         procedimiento: procedimientos[6],
       },
       {
-        salida: 'Recepción de Llamada',
         orden: 1,
         procedimiento: procedimientos[7],
       },
       {
-        salida: 'Cierre de Sesiones',
         orden: 1,
         procedimiento: procedimientos[8],
       },
       {
-        salida: 'Recolección de Datos',
         orden: 1,
         procedimiento: procedimientos[9],
       },
     ] as DeepPartial<Operacion>[]);
+    const salidasDemo = [
+      'Revisión de Código',
+      'Preparación de Sala',
+      'Revisión de Documentos',
+      'Diagnóstico Inicial',
+      'Taller de Lluvia de Ideas',
+      'Búsqueda de Proveedores',
+      'Clasificación de Normas',
+      'Recepción de Llamada',
+      'Cierre de Sesiones',
+      'Recolección de Datos',
+    ];
+    await dataSource.getRepository(DocumentoSalida).save(
+      operaciones.map((op, i) => ({
+        id_operacion: op.id_operaciones,
+        descripcion: salidasDemo[i],
+        orden: 0,
+      })),
+    );
 
     const actividadRepo = dataSource.getRepository(Actividad);
     const actividades = await actividadRepo.save(

@@ -42,6 +42,7 @@ const tablasDisponibles = [
   "Normativa",
   "Indicador",
   "Requisitos",
+  "DocumentoSalida",
   "Riesgo",
   "Control",
   "SistemaInformacion",

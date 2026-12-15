@@ -9,6 +9,7 @@ import { CondicionTarea } from '../flujo/entities/condicion-tarea.entity';
 import { Riesgo } from '../recursos/entities/riesgo.entity';
 import { Control } from '../recursos/entities/control.entity';
 import { Requisitos } from '../recursos/entities/requisitos.entity';
+import { DocumentoSalida } from '../flujo/entities/documento-salida.entity';
 import { DocumentoReferencia } from '../recursos/entities/documento-referencia.entity';
 
 /**
@@ -16,8 +17,8 @@ import { DocumentoReferencia } from '../recursos/entities/documento-referencia.e
  *
  * Se copian la cabecera, las instalaciones, todo el flujo (operaciones,
  * responsables, actividades, tareas y condiciones con sus destinos
- * remapeados), los riesgos, controles, requisitos y documentos de referencia
- * de cada operación. Los documentos se duplican porque la matriz edita su
+ * remapeados), los riesgos, controles, requisitos, documentos de salida y
+ * documentos de referencia de cada operación. Los documentos se duplican porque la matriz edita su
  * texto en el sitio: compartidos, editar el borrador cambiaría la versión
  * publicada. Normativas, indicadores, sistemas y equipos son catálogos
  * compartidos: se vinculan los mismos.
@@ -169,6 +170,13 @@ export async function copiarProcedimiento(
     Requisitos,
     'Requisitos',
     await m.find(Requisitos, { where: porOperacion }),
+    nuevaOp,
+  );
+  await copiarFilas(
+    ctx,
+    DocumentoSalida,
+    'DocumentoSalida',
+    await m.find(DocumentoSalida, { where: porOperacion }),
     nuevaOp,
   );
 

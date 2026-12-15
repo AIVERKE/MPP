@@ -13,6 +13,7 @@ import { CondicionTarea } from './entities/condicion-tarea.entity';
 import { Riesgo } from '../recursos/entities/riesgo.entity';
 import { Control } from '../recursos/entities/control.entity';
 import { Requisitos } from '../recursos/entities/requisitos.entity';
+import { DocumentoSalida } from './entities/documento-salida.entity';
 import { DocumentoReferencia } from '../recursos/entities/documento-referencia.entity';
 import { Procedimiento } from '../procesos/entities/procedimiento.entity';
 import { Cargo } from '../estructura-organizacional/entities/cargo.entity';
@@ -36,6 +37,7 @@ import { ProcedimientoAccesoModule } from '../procesos/acceso/procedimiento-acce
       Riesgo,
       Control,
       Requisitos,
+      DocumentoSalida,
       DocumentoReferencia,
     ]),
     VersionesModule,

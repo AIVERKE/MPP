@@ -82,6 +82,19 @@ describe("requisitos como lista", () => {
     expect(snapshotValue("actividad", "x")).toBe("x");
   });
 
+  it("los documentos de salida se comparan igual que los requisitos", () => {
+    const lista = [nuevoRequisito("Acta")];
+    expect(snapshotValue("salidas", lista)).toBe(JSON.stringify(["Acta"]));
+    expect(cloneFieldValue("salidas", lista)[0]).not.toBe(lista[0]);
+    expect(createEmptyRow().salidas).toEqual([]);
+  });
+
+  it("una fila solo con salidas sigue vacía (como antes con el texto)", () => {
+    expect(
+      rowIsEmpty({ ...createEmptyRow(), salidas: [nuevoRequisito("Acta")] }),
+    ).toBe(true);
+  });
+
   it("clonar para el historial copia los ítems", () => {
     const lista = [nuevoRequisito("A")];
     const copia = cloneFieldValue("requisitos", lista);

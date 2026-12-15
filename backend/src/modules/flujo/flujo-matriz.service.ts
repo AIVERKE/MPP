@@ -15,6 +15,7 @@ import { Operacion } from './entities/operacion.entity';
 import { Actividad } from './entities/actividad.entity';
 import { Tarea } from './entities/tarea.entity';
 import { CondicionTarea } from './entities/condicion-tarea.entity';
+import { DocumentoSalida } from './entities/documento-salida.entity';
 import { OperacionCargo } from './entities/operacion-cargo.entity';
 import { Procedimiento } from '../procesos/entities/procedimiento.entity';
 import { Riesgo } from '../recursos/entities/riesgo.entity';
@@ -24,7 +25,7 @@ import { DocumentoReferencia } from '../recursos/entities/documento-referencia.e
 import { AuditoriaService } from '../versiones/auditoria.service';
 import { FlujoService } from './flujo.service';
 import { ProcedimientoAccesoService } from '../procesos/acceso/procedimiento-acceso.service';
-import { GuardarFilaMatrizDto, RequisitoFilaDto } from './dto/fila-matriz.dto';
+import { GuardarFilaMatrizDto, ItemListaFilaDto } from './dto/fila-matriz.dto';
 import {
   ContextoCascada,
   borrarOperaciones,
@@ -43,12 +44,14 @@ export interface IdsFilaMatriz {
   requisitos: number[];
   solicitante: number | null;
   referencia: number | null;
+  /** Documentos de salida de la fila, en orden. */
+  salidas: number[];
 }
 
 export interface FilaMatriz {
   id_operaciones: number;
   orden: number;
-  salida: string;
+  salidas: DocumentoSalida[];
   plazo: number;
   actividad: Actividad | null;
   tarea: (Tarea & { condiciones: CondicionTarea[] }) | null;
@@ -99,9 +102,41 @@ function agruparPor<T>(lista: T[], clave: (x: T) => number): Map<number, T[]> {
   return mapa;
 }
 
+/** Orden de los ítems de una lista de la fila (requisitos, salidas). */
+const ORDEN_LISTA = { orden: 'ASC', createdAt: 'ASC' } as const;
+
+/** Configuración de una lista ordenada de la fila para `sincronizarLista`. */
+export interface ListaFila<T> {
+  entidad: EntityTarget<T>;
+  tabla: string;
+  pk: keyof T & string;
+  /** Qué ítems de la operación forman la lista (p. ej. solo los de entrada). */
+  filtro?: (x: T) => boolean;
+  /** Columnas fijas de cada ítem (p. ej. tipo_entrada). */
+  extra?: Partial<T>;
+  /** Nombre del ítem para los mensajes de error. */
+  etiqueta: string;
+}
+
 /** Requisito de entrada (los antiguos pueden no tener tipo). */
 const esEntrada = (r: Requisitos) =>
   !r.tipo_entrada || r.tipo_entrada === TIPO_ENTRADA;
+
+export const LISTA_REQUISITOS: ListaFila<Requisitos> = {
+  entidad: Requisitos,
+  tabla: 'Requisitos',
+  pk: 'id_requisitos',
+  filtro: esEntrada,
+  extra: { tipo_entrada: TIPO_ENTRADA },
+  etiqueta: 'El requisito',
+};
+
+export const LISTA_SALIDAS: ListaFila<DocumentoSalida> = {
+  entidad: DocumentoSalida,
+  tabla: 'DocumentoSalida',
+  pk: 'id_documento_salida',
+  etiqueta: 'El documento de salida',
+};
 
 /**
  * Operaciones de la matriz de un procedimiento como unidad: lectura de la
@@ -164,7 +199,11 @@ export class FlujoMatrizService {
     const controles = await m.find(Control, { where: porOperacion, ...orden });
     const requisitos = await m.find(Requisitos, {
       where: porOperacion,
-      order: { orden: 'ASC', createdAt: 'ASC', id_requisitos: 'ASC' },
+      order: { ...ORDEN_LISTA, id_requisitos: 'ASC' },
+    });
+    const salidas = await m.find(DocumentoSalida, {
+      where: porOperacion,
+      order: { ...ORDEN_LISTA, id_documento_salida: 'ASC' },
     });
     const enlacesRef: Array<{ id_operacion: number; id: number }> =
       await m.query(
@@ -193,6 +232,7 @@ export class FlujoMatrizService {
       requisitos.filter(esEntrada),
       (r) => r.id_operacion,
     );
+    const salidasDe = agruparPor(salidas, (s) => s.id_operacion);
     const solicitanteDe = primeroPor(
       requisitos.filter((r) => r.tipo_entrada === TIPO_SOLICITANTE),
       (r) => r.id_operacion,
@@ -221,12 +261,13 @@ export class FlujoMatrizService {
       const riesgo = riesgoDe.get(id) ?? null;
       const control = controlDe.get(id) ?? null;
       const requisitosFila = requisitosDe.get(id) ?? [];
+      const salidasFila = salidasDe.get(id) ?? [];
       const solicitante = solicitanteDe.get(id) ?? null;
 
       return {
         id_operaciones: id,
         orden: op.orden,
-        salida: op.salida,
+        salidas: salidasFila,
         plazo: op.plazo,
         actividad,
         tarea,
@@ -246,6 +287,7 @@ export class FlujoMatrizService {
           requisitos: requisitosFila.map((r) => r.id_requisitos),
           solicitante: solicitante?.id_requisitos ?? null,
           referencia: referencia?.id_documento_referencia ?? null,
+          salidas: salidasFila.map((s) => s.id_documento_salida),
         },
       };
     });
@@ -298,7 +340,6 @@ export class FlujoMatrizService {
         id_procedimiento: idProcedimiento,
         orden: dto.orden,
       };
-      if (dto.salida !== undefined) datosOperacion.salida = dto.salida;
       if (dto.plazo !== undefined) datosOperacion.plazo = dto.plazo;
       operacion = await this.upsert(
         m,
@@ -435,10 +476,18 @@ export class FlujoMatrizService {
         {},
         idUsuario,
       );
-      const requisitos = await this.sincronizarRequisitos(
+      const requisitos = await this.sincronizarLista(
         m,
+        LISTA_REQUISITOS,
         opId,
         dto.requisitos,
+        idUsuario,
+      );
+      const salidas = await this.sincronizarLista(
+        m,
+        LISTA_SALIDAS,
+        opId,
+        dto.salidas,
         idUsuario,
       );
       const solicitante = await this.textoRecurso(
@@ -470,6 +519,7 @@ export class FlujoMatrizService {
         requisitos,
         solicitante,
         referencia,
+        salidas,
       };
     });
   }
@@ -652,79 +702,81 @@ export class FlujoMatrizService {
   }
 
   /**
-   * Requisitos (entradas) de la fila como lista ordenada: la lista recibida
-   * es la completa. Se actualizan los que traen id, se crean los nuevos y se
-   * borran los que ya no están. Ítems vacíos se ignoran; lista ausente → no
-   * tocar. Devuelve los ids en el orden recibido.
+   * Lista ordenada de la fila (requisitos, documentos de salida): la lista
+   * recibida es la completa. Se actualizan los que traen id, se crean los
+   * nuevos y se borran los que ya no están. Ítems vacíos se ignoran; lista
+   * ausente → no tocar. Devuelve los ids en el orden recibido.
    */
-  private async sincronizarRequisitos(
+  private async sincronizarLista<
+    T extends ObjectLiteral & {
+      id_operacion: number;
+      descripcion: string;
+      orden: number;
+    },
+  >(
     m: EntityManager,
+    cfg: ListaFila<T>,
     opId: number,
-    lista: RequisitoFilaDto[] | undefined,
+    lista: ItemListaFilaDto[] | undefined,
     idUsuario?: number,
   ): Promise<number[]> {
+    const { entidad, tabla, pk, filtro = () => true, extra, etiqueta } = cfg;
     const actuales = (
-      await m.find(Requisitos, {
-        where: { id_operacion: opId },
-        order: { orden: 'ASC', createdAt: 'ASC', id_requisitos: 'ASC' },
+      await m.find(entidad, {
+        where: { id_operacion: opId } as never,
+        order: { ...ORDEN_LISTA, [pk]: 'ASC' } as never,
       })
-    ).filter(esEntrada);
-    if (lista === undefined) return actuales.map((r) => r.id_requisitos);
+    ).filter(filtro);
+    const idDe = (x: T) => Number(x[pk]);
+    if (lista === undefined) return actuales.map(idDe);
 
-    const porId = new Map(actuales.map((r) => [Number(r.id_requisitos), r]));
+    const porId = new Map(actuales.map((x) => [idDe(x), x]));
     const conservados = new Set<number>();
     const ids: number[] = [];
-    const items = lista.filter((r) => r.descripcion?.trim());
+    const items = lista.filter((x) => x.descripcion?.trim());
 
     for (const [orden, item] of items.entries()) {
-      let previo: Requisitos | null = null;
+      let previo: T | null = null;
       if (item.id) {
         previo = porId.get(Number(item.id)) ?? null;
         if (!previo) {
           // Puede haberlo borrado otra persona (se recrea), pero no puede
-          // ser de otra fila ni otro tipo.
-          const ajeno = await m.findOne(Requisitos, {
-            where: { id_requisitos: item.id },
+          // ser de otra fila ni de otra lista.
+          const ajeno = await m.findOne(entidad, {
+            where: { [pk]: item.id } as never,
           });
           if (ajeno) {
             throw new BadRequestException(
-              `El requisito ${item.id} no pertenece a esta fila`,
+              `${etiqueta} ${item.id} no pertenece a esta fila`,
             );
           }
         } else if (conservados.has(Number(item.id))) {
           throw new BadRequestException(
-            `El requisito ${item.id} aparece repetido en la fila`,
+            `${etiqueta} ${item.id} aparece repetido en la fila`,
           );
         }
       }
       const guardado = await this.upsert(
         m,
-        Requisitos,
-        'Requisitos',
-        'id_requisitos',
+        entidad,
+        tabla,
+        pk,
         previo,
         {
+          ...extra,
           id_operacion: opId,
           descripcion: item.descripcion,
-          tipo_entrada: TIPO_ENTRADA,
           orden,
-        },
+        } as Partial<T>,
         idUsuario,
       );
-      conservados.add(Number(guardado.id_requisitos));
-      ids.push(guardado.id_requisitos);
+      conservados.add(idDe(guardado));
+      ids.push(idDe(guardado));
     }
 
-    for (const r of actuales) {
-      if (!conservados.has(Number(r.id_requisitos))) {
-        await this.borrar(
-          m,
-          Requisitos,
-          'Requisitos',
-          'id_requisitos',
-          r,
-          idUsuario,
-        );
+    for (const x of actuales) {
+      if (!conservados.has(idDe(x))) {
+        await this.borrar(m, entidad, tabla, pk, x, idUsuario);
       }
     }
     return ids;

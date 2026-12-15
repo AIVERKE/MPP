@@ -12,6 +12,7 @@ import { Actividad } from '../../modules/flujo/entities/actividad.entity';
 import { Tarea } from '../../modules/flujo/entities/tarea.entity';
 import { OperacionCargo } from '../../modules/flujo/entities/operacion-cargo.entity';
 import { CondicionTarea } from '../../modules/flujo/entities/condicion-tarea.entity';
+import { DocumentoSalida } from '../../modules/flujo/entities/documento-salida.entity';
 import { Requisitos } from '../../modules/recursos/entities/requisitos.entity';
 import { Riesgo } from '../../modules/recursos/entities/riesgo.entity';
 import { Control } from '../../modules/recursos/entities/control.entity';
@@ -505,6 +506,10 @@ export class ProcedimientosDemoSeeder implements Seeder {
         'SELECT id_requisitos AS id FROM "Requisitos" WHERE id_operacion = ANY($1)',
       ],
       [
+        'DocumentoSalida',
+        'SELECT id_documento_salida AS id FROM "DocumentoSalida" WHERE id_operacion = ANY($1)',
+      ],
+      [
         'Riesgo',
         'SELECT id_riesgo AS id FROM "Riesgo" WHERE id_operacion = ANY($1)',
       ],
@@ -561,6 +566,7 @@ export class ProcedimientosDemoSeeder implements Seeder {
       '"Actividad"',
       'operacion_cargo',
       '"Requisitos"',
+      '"DocumentoSalida"',
       '"Riesgo"',
       '"Control"',
     ]) {
@@ -600,8 +606,14 @@ export class ProcedimientosDemoSeeder implements Seeder {
         manager.create(Operacion, {
           id_procedimiento: procedimiento.id_procedimiento,
           orden: nro,
-          salida: paso.salida,
           plazo: paso.plazo,
+        }),
+      );
+      await manager.save(
+        manager.create(DocumentoSalida, {
+          id_operacion: operacion.id_operaciones,
+          descripcion: paso.salida,
+          orden: 0,
         }),
       );
       const actividad = await manager.save(

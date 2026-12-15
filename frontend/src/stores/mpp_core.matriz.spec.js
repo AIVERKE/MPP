@@ -29,7 +29,8 @@ describe("mpp_core · requisitos de la matriz", () => {
             { id_requisitos: 1, descripcion: "DNI" },
             { id_requisitos: 2, descripcion: "Solicitud" },
           ],
-          ids: { operacion: 10, requisitos: [1, 2] },
+          salidas: [{ id_documento_salida: 7, descripcion: "Acta" }],
+          ids: { operacion: 10, requisitos: [1, 2], salidas: [7] },
         },
       ],
     });
@@ -37,6 +38,9 @@ describe("mpp_core · requisitos de la matriz", () => {
     expect(fila.requisitos.map(({ id, descripcion }) => ({ id, descripcion }))).toEqual([
       { id: 1, descripcion: "DNI" },
       { id: 2, descripcion: "Solicitud" },
+    ]);
+    expect(fila.salidas.map(({ id, descripcion }) => ({ id, descripcion }))).toEqual([
+      { id: 7, descripcion: "Acta" },
     ]);
     expect(fila.savedIds).toEqual({ operacion: 10 });
   });
@@ -60,5 +64,23 @@ describe("mpp_core · requisitos de la matriz", () => {
     expect(payload.ids).toEqual({ operacion: 10 });
     expect(nuevo.id).toBe(42);
     expect(savedIds).toEqual({ operacion: 10 });
+  });
+
+  it("saveMatrixRow envía las salidas y asigna ids por clave aunque los ítems se reemplacen", async () => {
+    const row = createEmptyRow(1);
+    const acta = nuevoRequisito("Acta");
+    row.salidas = [acta];
+    let resolver;
+    http.put.mockReturnValue(new Promise((r) => { resolver = r; }));
+
+    const guardado = store.saveMatrixRow(row, 5);
+    expect(http.put.mock.calls[0][1].salidas).toEqual([{ descripcion: "Acta" }]);
+    // Mientras se guarda, ListaCelda reemplaza el ítem al editarlo
+    row.salidas = [{ ...acta, descripcion: "Acta firmada" }];
+    resolver({ data: { operacion: 11, requisitos: [], salidas: [70] } });
+    const savedIds = await guardado;
+
+    expect(row.salidas[0].id).toBe(70);
+    expect(savedIds).toEqual({ operacion: 11 });
   });
 });

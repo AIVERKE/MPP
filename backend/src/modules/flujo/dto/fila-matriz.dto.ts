@@ -61,9 +61,9 @@ export class FilaMatrizIdsDto {
   referencia?: number | null;
 }
 
-/** Un requisito (entrada) de la fila; sin `id` se crea. */
-export class RequisitoFilaDto {
-  @ApiPropertyOptional({ description: 'Id del requisito ya guardado' })
+/** Un ítem de una lista de la fila (requisito, documento de salida); sin `id` se crea. */
+export class ItemListaFilaDto {
+  @ApiPropertyOptional({ description: 'Id del ítem ya guardado' })
   @IsOptional()
   @IsInt()
   @Min(1)
@@ -94,11 +94,6 @@ export class GuardarFilaMatrizDto {
   @IsInt()
   @Min(0)
   orden: number;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  salida?: string;
 
   @ApiPropertyOptional({ example: 2 })
   @IsOptional()
@@ -149,15 +144,26 @@ export class GuardarFilaMatrizDto {
   control?: string;
 
   @ApiPropertyOptional({
-    type: [RequisitoFilaDto],
+    type: [ItemListaFilaDto],
     description:
       'Lista completa y ordenada de requisitos de la fila: los que falten se borran; [] los borra todos',
   })
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => RequisitoFilaDto)
-  requisitos?: RequisitoFilaDto[];
+  @Type(() => ItemListaFilaDto)
+  requisitos?: ItemListaFilaDto[];
+
+  @ApiPropertyOptional({
+    type: [ItemListaFilaDto],
+    description:
+      'Lista completa y ordenada de documentos de salida de la fila: los que falten se borran; [] los borra todos',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ItemListaFilaDto)
+  salidas?: ItemListaFilaDto[];
 
   @ApiPropertyOptional()
   @IsOptional()
