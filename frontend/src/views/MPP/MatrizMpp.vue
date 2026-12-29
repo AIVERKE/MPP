@@ -2093,6 +2093,7 @@ watch(
                 v-model="row.requisitos"
                 :readonly="soloLectura"
                 placeholder="Requisito..."
+                aria-label="Requisito"
                 add-label="Agregar requisito"
               />
             </td>
@@ -2100,6 +2101,7 @@ watch(
               <textarea
                 :readonly="soloLectura"
                 v-model="row.actividad"
+                aria-label="Actividad"
                 class="cell-textarea font-weight-bold"
                 placeholder="..."
                 @input="adjustHeight"
@@ -2109,6 +2111,7 @@ watch(
               <textarea
                 :readonly="soloLectura"
                 v-model="row.tarea"
+                aria-label="Descripción de la tarea"
                 class="cell-textarea font-weight-medium"
                 placeholder="Descripción de la tarea..."
                 @input="adjustHeight"
@@ -2118,6 +2121,7 @@ watch(
               <textarea
                 :readonly="soloLectura"
                 v-model="row.referencia"
+                aria-label="Referencia"
                 class="cell-textarea"
                 placeholder="..."
                 @input="adjustHeight"
@@ -2127,6 +2131,7 @@ watch(
               <textarea
                 :readonly="soloLectura"
                 v-model="row.riesgo"
+                aria-label="Riesgo"
                 class="cell-textarea"
                 placeholder="..."
                 @input="adjustHeight"
@@ -2136,6 +2141,7 @@ watch(
               <textarea
                 :readonly="soloLectura"
                 v-model="row.control"
+                aria-label="Control"
                 class="cell-textarea"
                 placeholder="..."
                 @input="adjustHeight"
@@ -2146,6 +2152,7 @@ watch(
                 v-model="row.salidas"
                 :readonly="soloLectura"
                 placeholder="Documento de salida..."
+                aria-label="Documento de salida"
                 add-label="Agregar documento"
               />
             </td>
@@ -2154,6 +2161,7 @@ watch(
                 :readonly="soloLectura"
                 type="number"
                 v-model.number="row.plazo"
+                aria-label="Plazo"
                 class="cell-input-number text-center"
               />
             </td>
@@ -2161,6 +2169,7 @@ watch(
               <textarea
                 :readonly="soloLectura"
                 v-model="row.solicitante"
+                aria-label="Solicitante"
                 class="cell-textarea"
                 placeholder="..."
                 @input="adjustHeight"
@@ -2195,6 +2204,7 @@ watch(
                       <textarea
                         :readonly="soloLectura"
                         v-model="row.texto_figura"
+                        aria-label="Texto de la figura"
                         class="cell-flow-textarea"
                         placeholder="Escribir..."
                         rows="1"

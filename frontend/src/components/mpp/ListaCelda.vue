@@ -13,6 +13,7 @@ const props = defineProps({
   readonly: { type: Boolean, default: false },
   placeholder: { type: String, default: "..." },
   addLabel: { type: String, default: "Agregar" },
+  ariaLabel: { type: String, default: "" },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -115,6 +116,7 @@ defineExpose({ agregar, quitar, mover });
           :readonly="readonly"
           :data-item-key="item.key"
           :placeholder="placeholder"
+          :aria-label="ariaLabel || placeholder"
           rows="1"
           class="cell-textarea lista-celda-textarea"
           @input="onInput($event, i)"
